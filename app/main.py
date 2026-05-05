@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import budgets, chat, expenses, health, insights, summary
+from app.api.routes import budgets, chat, expenses, health, insights, summary, telegram
 from app.core.exception_handlers import register_exception_handlers
 from app.core.config import settings
 from app.core.middleware import InMemoryRateLimitMiddleware
@@ -29,6 +29,7 @@ def create_app() -> FastAPI:
     app.include_router(budgets.router)
     app.include_router(summary.router)
     app.include_router(insights.router)
+    app.include_router(telegram.router)
     return app
 
 

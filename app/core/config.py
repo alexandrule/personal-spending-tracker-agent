@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     default_currency: str = Field(default="EUR", min_length=3, max_length=3)
     llm_provider: str = "fake"
     openai_api_key: str | None = None
+    telegram_bot_token: str | None = None
+    telegram_webhook_secret: str | None = None
     cors_origins: list[str] = Field(default_factory=list)
     rate_limit_enabled: bool = False
     rate_limit_per_minute: int = Field(default=60, ge=1)

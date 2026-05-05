@@ -94,6 +94,8 @@ Recommended local deployment:
 - Keep `LLM_PROVIDER=fake` unless you intentionally configure a hosted LLM adapter.
 - Restrict browser access with `CORS_ORIGINS`, for example `http://localhost:3000,http://localhost:5173`.
 - Leave `RATE_LIMIT_ENABLED=false` for local development, or enable it with `RATE_LIMIT_PER_MINUTE` when exposing the API on a network.
+- Set `TELEGRAM_BOT_TOKEN` only in `.env` or your deployment secret store.
+- Set `TELEGRAM_WEBHOOK_SECRET` and configure the same secret when registering the Telegram webhook.
 - Run migrations with `python -m alembic upgrade head`.
 
 The API validates request bodies and query parameters with Pydantic and FastAPI. Database exceptions are converted to generic API responses so connection strings, SQL details, and credentials are not returned to clients.
@@ -165,6 +167,34 @@ curl -X POST http://localhost:8000/chat \
   -H "Content-Type: application/json" \
   -d '{"message":"rezumat mai 2026"}'
 ```
+
+Handle a Telegram webhook update locally:
+
+```bash
+curl -X POST http://localhost:8000/telegram/webhook \
+  -H "Content-Type: application/json" \
+  -H "X-Telegram-Bot-Api-Secret-Token: your-webhook-secret" \
+  -d '{"update_id":1,"message":{"message_id":10,"chat":{"id":12345},"text":"Am cheltuit 25 lei pe taxi"}}'
+```
+
+## Telegram Bot Setup
+
+Create a bot with BotFather, then set local secrets in `.env`:
+
+```bash
+TELEGRAM_BOT_TOKEN=<telegram_bot_token>
+TELEGRAM_WEBHOOK_SECRET=<telegram_webhook_secret>
+```
+
+Register the webhook with Telegram using your public API URL and the same secret token:
+
+```bash
+curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://your-domain.example/telegram/webhook","secret_token":"'"${TELEGRAM_WEBHOOK_SECRET}"'"}'
+```
+
+The API ignores non-text Telegram updates for now. Text messages are routed through the same chat service as `POST /chat`, and the bot replies with the chat service response via Telegram `sendMessage`. The bot token is read from the environment and is never included in application responses.
 
 ## TODO
 

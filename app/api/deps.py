@@ -1,8 +1,9 @@
 from collections.abc import Generator
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db import SessionLocal
 from app.llm.base import ExpenseExtractor
 from app.llm.factory import get_expense_extractor
@@ -17,6 +18,8 @@ from app.services.expense_parser import DeterministicExpenseParser, ExpenseParse
 from app.services.extraction_service import ExtractionService
 from app.services.insights_service import InsightsService
 from app.services.summary_service import SummaryService
+from app.services.telegram_client import TelegramClient, UrlLibTelegramClient
+from app.services.telegram_service import TelegramWebhookService
 
 
 def get_db() -> Generator[Session, None, None]:
@@ -59,6 +62,26 @@ def get_chat_service(
         summary_service=summary_service,
         insights_service=insights_service,
     )
+
+
+def get_telegram_webhook_secret() -> str | None:
+    return settings.telegram_webhook_secret
+
+
+def get_telegram_client() -> TelegramClient:
+    if not settings.telegram_bot_token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Telegram bot is not configured",
+        )
+    return UrlLibTelegramClient(settings.telegram_bot_token)
+
+
+def get_telegram_service(
+    chat_service: RuleBasedChatService = Depends(get_chat_service),
+    telegram_client: TelegramClient = Depends(get_telegram_client),
+) -> TelegramWebhookService:
+    return TelegramWebhookService(chat_router=chat_service, telegram_client=telegram_client)
 
 
 def get_extraction_service(
