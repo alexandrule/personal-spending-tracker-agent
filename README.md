@@ -189,9 +189,7 @@ TELEGRAM_WEBHOOK_SECRET=<telegram_webhook_secret>
 Register the webhook with Telegram using your public API URL and the same secret token:
 
 ```bash
-curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
-  -H "Content-Type: application/json" \
-  -d '{"url":"https://your-domain.example/telegram/webhook","secret_token":"'"${TELEGRAM_WEBHOOK_SECRET}"'"}'
+python scripts/set_telegram_webhook.py
 ```
 
 The API ignores non-text Telegram updates for now. Text messages are routed through the same chat service as `POST /chat`, and the bot replies with the chat service response via Telegram `sendMessage`. The bot token is read from the environment and is never included in application responses.
