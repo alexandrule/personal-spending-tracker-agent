@@ -19,11 +19,32 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
 docker compose up -d postgres
-alembic upgrade head
-uvicorn app.main:app --reload
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload
 ```
 
 API docs are available at `http://localhost:8000/docs`.
+
+## Docker
+
+Run the API and PostgreSQL together:
+
+```bash
+docker compose up --build
+```
+
+Apply migrations from your local environment:
+
+```bash
+source .venv/bin/activate
+python -m alembic upgrade head
+```
+
+Health check:
+
+```bash
+curl http://localhost:8000/health
+```
 
 ## Main Flow
 
@@ -38,4 +59,3 @@ curl -X POST http://localhost:8000/chat/expenses \
   -H "Content-Type: application/json" \
   -d '{"text":"Am cheltuit 45 lei pe mancare la pranz","language_hint":"ro"}'
 ```
-

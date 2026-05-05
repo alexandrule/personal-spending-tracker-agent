@@ -1,4 +1,18 @@
 services:
+  api:
+    build: .
+    environment:
+      APP_NAME: Personal Spending Tracker Agent
+      APP_ENV: development
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/spending_tracker
+      DEFAULT_CURRENCY: MDL
+      LLM_PROVIDER: fake
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -17,4 +31,3 @@ services:
 
 volumes:
   postgres_data:
-

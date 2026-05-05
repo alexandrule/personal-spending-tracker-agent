@@ -3,7 +3,7 @@ from collections.abc import Generator
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
-from app.db.session import SessionLocal
+from app.db import SessionLocal
 from app.llm.base import ExpenseExtractor
 from app.llm.factory import get_expense_extractor
 from app.repositories.expense_repository import ExpenseRepository
@@ -28,4 +28,3 @@ def get_extraction_service(
     extractor: ExpenseExtractor = Depends(get_expense_extractor),
 ) -> ExtractionService:
     return ExtractionService(expense_service=expense_service, extractor=extractor)
-

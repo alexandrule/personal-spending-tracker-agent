@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.deps import get_db
-from app.db.base import Expense  # noqa: F401
-from app.db.session import Base
+from app.db import Base
 from app.main import app
+from app.models.expense import Expense  # noqa: F401
 
 
 @pytest.fixture()
@@ -39,4 +39,3 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
-
