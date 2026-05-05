@@ -3,10 +3,11 @@ from collections.abc import Generator
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_chat_service, get_telegram_client, get_telegram_webhook_secret
+from app.api.deps import get_chat_service, get_telegram_message_sender, get_telegram_webhook_secret
 from app.domain.language import Language
 from app.main import app
 from app.schemas.chat import ChatRequest, ChatResponse
+from app.services.telegram_service import TelegramSendError, extract_message, send_message
 
 
 class FakeChatService:
@@ -27,7 +28,7 @@ class FakeTelegramClient:
     def __init__(self) -> None:
         self.sent_messages: list[tuple[int, str]] = []
 
-    def send_message(self, chat_id: int, text: str) -> None:
+    async def send_message(self, chat_id: int | str, text: str) -> None:
         self.sent_messages.append((chat_id, text))
 
 
@@ -37,14 +38,14 @@ def telegram_fakes() -> Generator[tuple[FakeChatService, FakeTelegramClient], No
     telegram_client = FakeTelegramClient()
 
     app.dependency_overrides[get_chat_service] = lambda: chat_service
-    app.dependency_overrides[get_telegram_client] = lambda: telegram_client
+    app.dependency_overrides[get_telegram_message_sender] = lambda: telegram_client.send_message
     app.dependency_overrides[get_telegram_webhook_secret] = lambda: "secret"
 
     try:
         yield chat_service, telegram_client
     finally:
         app.dependency_overrides.pop(get_chat_service, None)
-        app.dependency_overrides.pop(get_telegram_client, None)
+        app.dependency_overrides.pop(get_telegram_message_sender, None)
         app.dependency_overrides.pop(get_telegram_webhook_secret, None)
 
 
@@ -125,3 +126,94 @@ def test_telegram_webhook_allows_missing_secret_when_unconfigured(
 
     assert response.status_code == 200
     assert response.json()["action"] == "expense_created"
+
+
+def test_extract_message_returns_text_message() -> None:
+    message = extract_message(telegram_update("hello"))
+
+    assert message is not None
+    assert message.chat.id == 12345
+    assert message.text == "hello"
+
+
+def test_extract_message_returns_none_for_non_text() -> None:
+    assert extract_message(telegram_update(text=None)) is None
+
+
+@pytest.mark.asyncio
+async def test_send_message_uses_httpx_async_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[tuple[str, dict]] = []
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"ok": True}
+
+    class FakeAsyncClient:
+        def __init__(self, timeout: int) -> None:
+            self.timeout = timeout
+
+        async def __aenter__(self) -> "FakeAsyncClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def post(self, url: str, json: dict) -> FakeResponse:
+            requests.append((url, json))
+            return FakeResponse()
+
+    monkeypatch.setattr("app.services.telegram_service.settings.telegram_bot_token", "test-token")
+    monkeypatch.setattr("app.services.telegram_service.httpx.AsyncClient", FakeAsyncClient)
+
+    await send_message(chat_id=12345, text="hello")
+
+    assert requests == [
+        (
+            "https://api.telegram.org/bottest-token/sendMessage",
+            {"chat_id": 12345, "text": "hello", "disable_web_page_preview": True},
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_send_message_raises_safe_error_without_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.services.telegram_service.settings.telegram_bot_token", None)
+
+    with pytest.raises(TelegramSendError, match="Telegram bot is not configured"):
+        await send_message(chat_id=12345, text="hello")
+
+
+@pytest.mark.asyncio
+async def test_send_message_raises_safe_error_for_telegram_api_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {"ok": False, "description": "token is bad"}
+
+    class FakeAsyncClient:
+        def __init__(self, timeout: int) -> None:
+            self.timeout = timeout
+
+        async def __aenter__(self) -> "FakeAsyncClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def post(self, url: str, json: dict) -> FakeResponse:
+            return FakeResponse()
+
+    monkeypatch.setattr("app.services.telegram_service.settings.telegram_bot_token", "secret-token")
+    monkeypatch.setattr("app.services.telegram_service.httpx.AsyncClient", FakeAsyncClient)
+
+    with pytest.raises(TelegramSendError, match="Telegram sendMessage returned an error") as exc:
+        await send_message(chat_id=12345, text="hello")
+
+    assert "secret-token" not in str(exc.value)
