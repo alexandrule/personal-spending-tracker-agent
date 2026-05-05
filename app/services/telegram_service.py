@@ -70,7 +70,7 @@ class TelegramWebhookService:
         if message is None:
             return TelegramWebhookResponse(ignored=True)
 
-        chat_response = self.chat_router.handle(ChatRequest(message=message.text or ""))
+        chat_response = await self.chat_router.handle(ChatRequest(message=message.text or ""))
         await self.message_sender(
             message.chat.id,
             text=chat_response.message,

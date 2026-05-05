@@ -9,11 +9,11 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 @router.post("", response_model=ChatResponse)
-def chat(
+async def chat(
     payload: ChatRequest,
     service: RuleBasedChatService = Depends(get_chat_service),
 ) -> ChatResponse:
-    return service.handle(payload)
+    return await service.handle(payload)
 
 
 @router.post(

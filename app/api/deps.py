@@ -15,9 +15,10 @@ from app.repositories.summary_repository import SummaryRepository
 from app.services.budget_service import BudgetService
 from app.services.chat_service import RuleBasedChatService
 from app.services.expense_service import ExpenseService
-from app.services.expense_parser import DeterministicExpenseParser, ExpenseParser
+from app.services.expense_parser import AsyncExpenseParser, DeterministicExpenseParser, HybridExpenseParser
 from app.services.extraction_service import ExtractionService
 from app.services.insights_service import InsightsService
+from app.services.llm.openrouter import OpenRouterClient
 from app.services.summary_service import SummaryService
 from app.services.telegram_service import TelegramWebhookService, send_message
 
@@ -34,8 +35,20 @@ def get_expense_service(db: Session = Depends(get_db)) -> ExpenseService:
     return ExpenseService(ExpenseRepository(db))
 
 
-def get_expense_parser() -> ExpenseParser:
-    return DeterministicExpenseParser()
+def get_expense_parser() -> AsyncExpenseParser:
+    deterministic_parser = DeterministicExpenseParser()
+    if settings.llm_provider == "openrouter" and settings.openrouter_api_key:
+        return HybridExpenseParser(
+            deterministic_parser=deterministic_parser,
+            llm_client=OpenRouterClient(
+                api_key=settings.openrouter_api_key,
+                model=settings.openrouter_model,
+                base_url=settings.openrouter_base_url,
+                http_referer=settings.openrouter_http_referer,
+                app_title=settings.openrouter_app_title,
+            ),
+        )
+    return HybridExpenseParser(deterministic_parser=deterministic_parser)
 
 
 def get_budget_service(db: Session = Depends(get_db)) -> BudgetService:
@@ -52,7 +65,7 @@ def get_insights_service(db: Session = Depends(get_db)) -> InsightsService:
 
 def get_chat_service(
     expense_service: ExpenseService = Depends(get_expense_service),
-    expense_parser: ExpenseParser = Depends(get_expense_parser),
+    expense_parser: AsyncExpenseParser = Depends(get_expense_parser),
     summary_service: SummaryService = Depends(get_summary_service),
     insights_service: InsightsService = Depends(get_insights_service),
 ) -> RuleBasedChatService:

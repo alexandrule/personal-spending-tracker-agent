@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     default_currency: str = Field(default="EUR", min_length=3, max_length=3)
     llm_provider: str = "fake"
     openai_api_key: str | None = None
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "openrouter/free"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_http_referer: str = "http://localhost"
+    openrouter_app_title: str = "spending-agent"
     telegram_bot_token: str | None = None
     telegram_webhook_secret: str | None = None
     cors_origins: list[str] = Field(default_factory=list)

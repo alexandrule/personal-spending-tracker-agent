@@ -10,18 +10,18 @@ from app.domain.source import ExpenseSource
 from app.schemas.expense import ExpenseIngestRequest, ExpenseListResponse, ExpenseParseRequest, ExpenseRead
 from app.schemas.parser import ExpenseParseResult
 from app.services.expense_service import ExpenseService
-from app.services.expense_parser import ExpenseParser
+from app.services.expense_parser import AsyncExpenseParser
 
 router = APIRouter(prefix="/expenses", tags=["expenses"])
 
 
 @router.post("/parse", response_model=ExpenseParseResult)
-def parse_expense(
+async def parse_expense(
     payload: ExpenseParseRequest,
     service: ExpenseService = Depends(get_expense_service),
-    parser: ExpenseParser = Depends(get_expense_parser),
+    parser: AsyncExpenseParser = Depends(get_expense_parser),
 ) -> ExpenseParseResult:
-    return service.parse_expense(
+    return await service.parse_expense(
         raw_text=payload.raw_text,
         parser=parser,
         current_date=payload.current_date,
@@ -57,13 +57,13 @@ def list_expenses(
 
 
 @router.post("", response_model=ExpenseRead, status_code=status.HTTP_201_CREATED)
-def create_expense(
+async def create_expense(
     payload: ExpenseIngestRequest,
     service: ExpenseService = Depends(get_expense_service),
-    parser: ExpenseParser = Depends(get_expense_parser),
+    parser: AsyncExpenseParser = Depends(get_expense_parser),
 ) -> ExpenseRead:
     try:
-        return service.create_expense_from_raw_text(
+        return await service.create_expense_from_raw_text(
             raw_text=payload.raw_text,
             source=payload.source,
             parser=parser,

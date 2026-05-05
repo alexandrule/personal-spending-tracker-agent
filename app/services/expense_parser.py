@@ -6,12 +6,20 @@ from typing import Protocol
 from app.core.config import settings
 from app.domain.categories import ExpenseCategory
 from app.schemas.parser import ExpenseParseResult
+from app.services.llm.base import LLMClient
 
 
 class ExpenseParser(Protocol):
     def parse(self, text: str, current_date: date | None = None) -> ExpenseParseResult:
         """Parse raw expense text into a validated result."""
 
+
+class AsyncExpenseParser(Protocol):
+    async def parse(self, text: str, current_date: date | None = None) -> ExpenseParseResult:
+        """Parse raw expense text into a validated result."""
+
+
+LOW_CONFIDENCE_THRESHOLD = Decimal("0.600")
 
 CURRENCY_ALIASES = {
     "mdl": "MDL",
@@ -227,3 +235,32 @@ class DeterministicExpenseParser:
         if category == ExpenseCategory.OTHER:
             return Decimal("0.550")
         return Decimal("0.800")
+
+
+class HybridExpenseParser:
+    def __init__(
+        self,
+        deterministic_parser: ExpenseParser,
+        llm_client: LLMClient | None = None,
+    ) -> None:
+        self.deterministic_parser = deterministic_parser
+        self.llm_client = llm_client
+
+    async def parse(self, text: str, current_date: date | None = None) -> ExpenseParseResult:
+        effective_date = current_date or date.today()
+        deterministic_result = self.deterministic_parser.parse(text, current_date=effective_date)
+        if self._is_good_enough(deterministic_result) or self.llm_client is None:
+            return deterministic_result
+
+        try:
+            llm_data = await self.llm_client.parse_expense(raw_text=text, current_date=effective_date)
+            return ExpenseParseResult.model_validate(llm_data)
+        except Exception:
+            return ExpenseParseResult(error="Expense parser temporarily unavailable")
+
+    def _is_good_enough(self, result: ExpenseParseResult) -> bool:
+        if result.error is not None:
+            return False
+        if result.confidence is None:
+            return False
+        return result.confidence >= LOW_CONFIDENCE_THRESHOLD

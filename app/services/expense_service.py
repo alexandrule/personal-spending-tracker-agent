@@ -7,7 +7,7 @@ from app.models.expense import Expense
 from app.repositories.expense_repository import ExpenseRepository
 from app.schemas.expense import ExpenseCreate, ExpenseUpdate
 from app.schemas.parser import ExpenseParseResult
-from app.services.expense_parser import ExpenseParser
+from app.services.expense_parser import AsyncExpenseParser
 
 
 class ExpenseService:
@@ -53,22 +53,26 @@ class ExpenseService:
         expense = Expense(**payload.model_dump(mode="python"))
         return self.repository.add(expense)
 
-    def parse_expense(
+    async def parse_expense(
         self,
         raw_text: str,
-        parser: ExpenseParser,
+        parser: AsyncExpenseParser,
         current_date: date | None = None,
     ) -> ExpenseParseResult:
-        return parser.parse(raw_text, current_date=current_date)
+        return await parser.parse(raw_text, current_date=current_date)
 
-    def create_expense_from_raw_text(
+    async def create_expense_from_raw_text(
         self,
         raw_text: str,
         source: ExpenseSource,
-        parser: ExpenseParser,
+        parser: AsyncExpenseParser,
         current_date: date | None = None,
     ) -> Expense:
-        result = self.parse_expense(raw_text=raw_text, parser=parser, current_date=current_date)
+        result = await self.parse_expense(
+            raw_text=raw_text,
+            parser=parser,
+            current_date=current_date,
+        )
         if result.error is not None:
             raise ValueError(result.error)
 

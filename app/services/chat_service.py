@@ -6,14 +6,14 @@ from app.domain.language import Language
 from app.domain.source import ExpenseSource
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.expense import ExpenseRead
-from app.services.expense_parser import ExpenseParser
+from app.services.expense_parser import AsyncExpenseParser
 from app.services.expense_service import ExpenseService
 from app.services.insights_service import InsightsService
 from app.services.summary_service import SummaryService
 
 
 class ChatRouter(Protocol):
-    def handle(self, payload: ChatRequest) -> ChatResponse:
+    async def handle(self, payload: ChatRequest) -> ChatResponse:
         """Route a chat message to a deterministic action."""
 
 
@@ -39,7 +39,7 @@ class RuleBasedChatService:
     def __init__(
         self,
         expense_service: ExpenseService,
-        expense_parser: ExpenseParser,
+        expense_parser: AsyncExpenseParser,
         summary_service: SummaryService,
         insights_service: InsightsService,
     ) -> None:
@@ -48,7 +48,7 @@ class RuleBasedChatService:
         self.summary_service = summary_service
         self.insights_service = insights_service
 
-    def handle(self, payload: ChatRequest) -> ChatResponse:
+    async def handle(self, payload: ChatRequest) -> ChatResponse:
         message = payload.message.strip()
         normalized = message.lower()
         language = self._detect_language(normalized)
@@ -81,9 +81,9 @@ class RuleBasedChatService:
                 data=summary.model_dump(mode="json"),
             )
 
-        parse_result = self.expense_parser.parse(message)
+        parse_result = await self.expense_parser.parse(message)
         if parse_result.error is None:
-            expense = self.expense_service.create_expense_from_raw_text(
+            expense = await self.expense_service.create_expense_from_raw_text(
                 raw_text=message,
                 source=ExpenseSource.CHAT,
                 parser=self.expense_parser,

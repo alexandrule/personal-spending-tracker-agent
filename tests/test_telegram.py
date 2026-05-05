@@ -14,7 +14,7 @@ class FakeChatService:
     def __init__(self) -> None:
         self.messages: list[str] = []
 
-    def handle(self, payload: ChatRequest) -> ChatResponse:
+    async def handle(self, payload: ChatRequest) -> ChatResponse:
         self.messages.append(payload.message)
         return ChatResponse(
             action="expense_created",
