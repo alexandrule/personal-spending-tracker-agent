@@ -1,31 +1,74 @@
+from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.api.deps import get_expense_service
+from app.api.deps import get_expense_parser, get_expense_service
 from app.domain.categories import ExpenseCategory
-from app.schemas.expense import ExpenseCreate, ExpenseRead, ExpenseUpdate
+from app.domain.source import ExpenseSource
+from app.schemas.expense import ExpenseIngestRequest, ExpenseListResponse, ExpenseParseRequest, ExpenseRead
+from app.schemas.parser import ExpenseParseResult
 from app.services.expense_service import ExpenseService
+from app.services.expense_parser import ExpenseParser
 
 router = APIRouter(prefix="/expenses", tags=["expenses"])
 
 
-@router.get("", response_model=list[ExpenseRead])
+@router.post("/parse", response_model=ExpenseParseResult)
+def parse_expense(
+    payload: ExpenseParseRequest,
+    service: ExpenseService = Depends(get_expense_service),
+    parser: ExpenseParser = Depends(get_expense_parser),
+) -> ExpenseParseResult:
+    return service.parse_expense(
+        raw_text=payload.raw_text,
+        parser=parser,
+        current_date=payload.current_date,
+    )
+
+
+@router.get("", response_model=ExpenseListResponse)
 def list_expenses(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
     category: ExpenseCategory | None = Query(default=None),
+    source: ExpenseSource | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     service: ExpenseService = Depends(get_expense_service),
-) -> list[ExpenseRead]:
-    return service.list_expenses(category=category, limit=limit, offset=offset)
+) -> ExpenseListResponse:
+    items = service.list_expenses(
+        date_from=date_from,
+        date_to=date_to,
+        category=category,
+        source=source,
+        limit=limit,
+        offset=offset,
+    )
+    total = service.count_expenses(
+        date_from=date_from,
+        date_to=date_to,
+        category=category,
+        source=source,
+    )
+    return ExpenseListResponse(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.post("", response_model=ExpenseRead, status_code=status.HTTP_201_CREATED)
 def create_expense(
-    payload: ExpenseCreate,
+    payload: ExpenseIngestRequest,
     service: ExpenseService = Depends(get_expense_service),
+    parser: ExpenseParser = Depends(get_expense_parser),
 ) -> ExpenseRead:
-    return service.create_expense(payload)
+    try:
+        return service.create_expense_from_raw_text(
+            raw_text=payload.raw_text,
+            source=payload.source,
+            parser=parser,
+            current_date=payload.current_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/{expense_id}", response_model=ExpenseRead)
@@ -38,19 +81,6 @@ def get_expense(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
     return expense
 
-
-@router.patch("/{expense_id}", response_model=ExpenseRead)
-def update_expense(
-    expense_id: UUID,
-    payload: ExpenseUpdate,
-    service: ExpenseService = Depends(get_expense_service),
-) -> ExpenseRead:
-    expense = service.update_expense(expense_id, payload)
-    if expense is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
-    return expense
-
-
 @router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_expense(
     expense_id: UUID,
@@ -59,4 +89,3 @@ def delete_expense(
     deleted = service.delete_expense(expense_id)
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
-

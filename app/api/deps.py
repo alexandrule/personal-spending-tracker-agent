@@ -8,6 +8,7 @@ from app.llm.base import ExpenseExtractor
 from app.llm.factory import get_expense_extractor
 from app.repositories.expense_repository import ExpenseRepository
 from app.services.expense_service import ExpenseService
+from app.services.expense_parser import DeterministicExpenseParser, ExpenseParser
 from app.services.extraction_service import ExtractionService
 
 
@@ -21,6 +22,10 @@ def get_db() -> Generator[Session, None, None]:
 
 def get_expense_service(db: Session = Depends(get_db)) -> ExpenseService:
     return ExpenseService(ExpenseRepository(db))
+
+
+def get_expense_parser() -> ExpenseParser:
+    return DeterministicExpenseParser()
 
 
 def get_extraction_service(

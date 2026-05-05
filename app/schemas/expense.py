@@ -31,6 +31,15 @@ class ExpenseCreate(ExpenseBase):
     pass
 
 
+class ExpenseParseRequest(BaseModel):
+    raw_text: str = Field(min_length=1, max_length=4000)
+    current_date: DateType | None = None
+
+
+class ExpenseIngestRequest(ExpenseParseRequest):
+    source: ExpenseSource
+
+
 class ExpenseUpdate(BaseModel):
     amount: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     currency: str | None = Field(default=None, min_length=3, max_length=3)
@@ -54,3 +63,10 @@ class ExpenseRead(ExpenseBase):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ExpenseListResponse(BaseModel):
+    items: list[ExpenseRead]
+    total: int
+    limit: int
+    offset: int
