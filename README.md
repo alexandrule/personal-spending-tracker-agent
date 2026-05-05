@@ -18,6 +18,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
+# Edit .env and replace all placeholder values before starting services.
 docker compose up -d postgres
 python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
@@ -45,6 +46,20 @@ Health check:
 ```bash
 curl http://localhost:8000/health
 ```
+
+## Privacy and Local Deployment
+
+This project is designed for private, local-first spending data. Do not commit `.env`, API keys, database passwords, exported bank data, or production connection strings. The committed `.env.example` uses placeholders only; copy it to `.env` and fill in local values on your machine.
+
+Recommended local deployment:
+
+- Run PostgreSQL locally through Docker Compose or a private PostgreSQL instance.
+- Keep `LLM_PROVIDER=fake` unless you intentionally configure a hosted LLM adapter.
+- Restrict browser access with `CORS_ORIGINS`, for example `http://localhost:3000,http://localhost:5173`.
+- Leave `RATE_LIMIT_ENABLED=false` for local development, or enable it with `RATE_LIMIT_PER_MINUTE` when exposing the API on a network.
+- Run migrations with `python -m alembic upgrade head`.
+
+The API validates request bodies and query parameters with Pydantic and FastAPI. Database exceptions are converted to generic API responses so connection strings, SQL details, and credentials are not returned to clients.
 
 ## Main Flow
 

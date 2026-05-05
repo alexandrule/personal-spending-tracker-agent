@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.api.deps import get_expense_parser, get_expense_service
+from app.api.validation import validate_date_range
 from app.domain.categories import ExpenseCategory
 from app.domain.source import ExpenseSource
 from app.schemas.expense import ExpenseIngestRequest, ExpenseListResponse, ExpenseParseRequest, ExpenseRead
@@ -37,6 +38,7 @@ def list_expenses(
     offset: int = Query(default=0, ge=0),
     service: ExpenseService = Depends(get_expense_service),
 ) -> ExpenseListResponse:
+    validate_date_range(date_from, date_to)
     items = service.list_expenses(
         date_from=date_from,
         date_to=date_to,
@@ -80,6 +82,7 @@ def get_expense(
     if expense is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Expense not found")
     return expense
+
 
 @router.delete("/{expense_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_expense(

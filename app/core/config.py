@@ -1,18 +1,30 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     app_name: str = "Personal Spending Tracker Agent"
     app_env: str = "development"
-    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/spending_tracker"
+    database_url: str = "postgresql+psycopg://localhost/spending_tracker"
     default_currency: str = Field(default="EUR", min_length=3, max_length=3)
     llm_provider: str = "fake"
     openai_api_key: str | None = None
+    cors_origins: list[str] = Field(default_factory=list)
+    rate_limit_enabled: bool = False
+    rate_limit_per_minute: int = Field(default=60, ge=1)
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: str | list[str] | None) -> list[str]:
+        if value is None or value == "":
+            return []
+        if isinstance(value, list):
+            return value
+        return [origin.strip() for origin in value.split(",") if origin.strip()]
 
 
 @lru_cache

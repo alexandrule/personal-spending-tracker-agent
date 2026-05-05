@@ -3,6 +3,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import get_summary_service
+from app.api.validation import validate_date_range
 from app.schemas.summary import CategorySummaryResponse, MonthlySummaryResponse
 from app.services.summary_service import SummaryService
 
@@ -26,5 +27,5 @@ def category_summary(
     currency: str | None = Query(default=None, min_length=3, max_length=3),
     service: SummaryService = Depends(get_summary_service),
 ) -> CategorySummaryResponse:
+    validate_date_range(date_from, date_to)
     return service.category_summary(date_from=date_from, date_to=date_to, currency=currency)
-
