@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date
 from decimal import Decimal
 from typing import Protocol
 
@@ -14,7 +14,7 @@ class ExpenseExtraction:
     category: ExpenseCategory
     description: str
     merchant: str | None
-    spent_at: datetime
+    date: date
     language: Language
     confidence: Decimal
     needs_confirmation: bool
@@ -29,4 +29,3 @@ class ExpenseExtractor(Protocol):
         language_hint: Language | None = None,
     ) -> ExpenseExtraction:
         """Extract a structured expense from natural language text."""
-

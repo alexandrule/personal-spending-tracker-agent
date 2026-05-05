@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timezone
+from datetime import date
 from decimal import Decimal
 
 from app.domain.categories import ExpenseCategory
@@ -65,7 +65,7 @@ class FakeExpenseExtractor:
             category=category,
             description=text.strip(),
             merchant=None,
-            spent_at=datetime.now(timezone.utc),
+            date=date.today(),
             language=language,
             confidence=Decimal("0.650"),
             needs_confirmation=amount == Decimal("0.01") or category == ExpenseCategory.OTHER,

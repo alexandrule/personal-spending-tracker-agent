@@ -21,9 +21,9 @@ class ExtractionService:
                 category=extraction.category,
                 description=extraction.description,
                 merchant=extraction.merchant,
-                spent_at=extraction.spent_at,
-                source_text=payload.text,
-                language=extraction.language,
+                date=extraction.date,
+                source="chat",
+                raw_input=payload.text,
                 confidence=extraction.confidence,
             )
         )
@@ -31,5 +31,5 @@ class ExtractionService:
             expense=expense,
             needs_confirmation=extraction.needs_confirmation,
             extractor=self.extractor.name,
+            language=extraction.language,
         )
-

@@ -13,7 +13,9 @@ def test_chat_expense_accepts_romanian(client: TestClient) -> None:
     assert body["expense"]["amount"] == "45.00"
     assert body["expense"]["currency"] == "MDL"
     assert body["expense"]["category"] == "food"
-    assert body["expense"]["language"] == "ro"
+    assert body["expense"]["source"] == "chat"
+    assert body["expense"]["raw_input"] == "Am cheltuit 45 lei pe mancare la pranz"
+    assert body["language"] == "ro"
 
 
 def test_chat_expense_accepts_english(client: TestClient) -> None:
@@ -27,5 +29,16 @@ def test_chat_expense_accepts_english(client: TestClient) -> None:
     assert body["expense"]["amount"] == "12.30"
     assert body["expense"]["currency"] == "USD"
     assert body["expense"]["category"] == "transport"
-    assert body["expense"]["language"] == "en"
+    assert body["language"] == "en"
 
+
+def test_chat_expense_defaults_currency_to_eur(client: TestClient) -> None:
+    response = client.post(
+        "/chat/expenses",
+        json={"text": "Spent 7 on coffee"},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["expense"]["amount"] == "7.00"
+    assert body["expense"]["currency"] == "EUR"

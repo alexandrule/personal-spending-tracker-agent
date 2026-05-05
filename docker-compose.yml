@@ -5,7 +5,7 @@ services:
       APP_NAME: Personal Spending Tracker Agent
       APP_ENV: development
       DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/spending_tracker
-      DEFAULT_CURRENCY: MDL
+      DEFAULT_CURRENCY: EUR
       LLM_PROVIDER: fake
     ports:
       - "8000:8000"

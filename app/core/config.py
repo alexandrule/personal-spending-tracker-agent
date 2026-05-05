@@ -8,7 +8,7 @@ class Settings(BaseSettings):
     app_name: str = "Personal Spending Tracker Agent"
     app_env: str = "development"
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/spending_tracker"
-    default_currency: str = Field(default="MDL", min_length=3, max_length=3)
+    default_currency: str = Field(default="EUR", min_length=3, max_length=3)
     llm_provider: str = "fake"
     openai_api_key: str | None = None
 
@@ -21,4 +21,3 @@ def get_settings() -> Settings:
 
 
 settings = get_settings()
-

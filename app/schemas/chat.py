@@ -13,4 +13,4 @@ class ChatExpenseResponse(BaseModel):
     expense: ExpenseRead
     needs_confirmation: bool
     extractor: str
-
+    language: Language

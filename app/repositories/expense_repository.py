@@ -17,7 +17,7 @@ class ExpenseRepository:
         limit: int = 50,
         offset: int = 0,
     ) -> list[Expense]:
-        statement = select(Expense).order_by(Expense.spent_at.desc()).limit(limit).offset(offset)
+        statement = select(Expense).order_by(Expense.date.desc(), Expense.created_at.desc()).limit(limit).offset(offset)
         if category is not None:
             statement = statement.where(Expense.category == category.value)
         return list(self.db.scalars(statement).all())
@@ -39,4 +39,3 @@ class ExpenseRepository:
         self.db.commit()
         self.db.refresh(expense)
         return expense
-

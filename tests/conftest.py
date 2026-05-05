@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.deps import get_db
 from app.db import Base
 from app.main import app
-from app.models.expense import Expense  # noqa: F401
+from app.models import Budget, CategoryRule, Expense  # noqa: F401
 
 
 @pytest.fixture()
