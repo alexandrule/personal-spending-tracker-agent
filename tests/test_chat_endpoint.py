@@ -1,33 +1,8 @@
 from datetime import date
-from decimal import Decimal
 
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
-from app.models.budget import Budget
-from app.models.expense import Expense
-
-
-def add_expense(
-    db_session: Session,
-    amount: str,
-    category: str,
-    spent_on: date,
-    merchant: str | None = None,
-    currency: str = "EUR",
-) -> None:
-    db_session.add(
-        Expense(
-            amount=Decimal(amount),
-            currency=currency,
-            category=category,
-            merchant=merchant,
-            date=spent_on,
-            description=f"{category} expense",
-            source="card",
-        )
-    )
-    db_session.commit()
+from tests.conftest import AddBudget, AddExpense
 
 
 def test_chat_saves_romanian_expense(client: TestClient) -> None:
@@ -46,11 +21,11 @@ def test_chat_saves_romanian_expense(client: TestClient) -> None:
 
 def test_chat_returns_english_monthly_summary(
     client: TestClient,
-    db_session: Session,
+    add_expense: AddExpense,
 ) -> None:
-    add_expense(db_session, "10.00", "food", date(2026, 5, 1), merchant="Starbucks")
-    add_expense(db_session, "15.00", "transport", date(2026, 5, 2), merchant="Metro")
-    add_expense(db_session, "20.00", "food", date(2026, 6, 1), merchant="Starbucks")
+    add_expense("10.00", "food", date(2026, 5, 1), merchant="Starbucks")
+    add_expense("15.00", "transport", date(2026, 5, 2), merchant="Metro")
+    add_expense("20.00", "food", date(2026, 6, 1), merchant="Starbucks")
 
     response = client.post("/chat", json={"message": "summary May 2026"})
 
@@ -65,12 +40,12 @@ def test_chat_returns_english_monthly_summary(
 
 def test_chat_returns_romanian_insights(
     client: TestClient,
-    db_session: Session,
+    add_expense: AddExpense,
+    add_budget: AddBudget,
 ) -> None:
-    add_expense(db_session, "20.00", "food", date(2026, 5, 1), merchant="Lidl")
-    add_expense(db_session, "25.00", "food", date(2026, 5, 2), merchant="Lidl")
-    db_session.add(Budget(category="food", monthly_limit=Decimal("40.00"), currency="EUR"))
-    db_session.commit()
+    add_expense("20.00", "food", date(2026, 5, 1), merchant="Lidl")
+    add_expense("25.00", "food", date(2026, 5, 2), merchant="Lidl")
+    add_budget("food", "40.00")
 
     response = client.post(
         "/chat",
@@ -98,4 +73,3 @@ def test_chat_returns_helpful_romanian_fallback(client: TestClient) -> None:
     assert body["language"] == "ro"
     assert "Pot salva cheltuieli" in body["message"]
     assert body["data"] is None
-

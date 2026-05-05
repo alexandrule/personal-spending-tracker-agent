@@ -1,17 +1,14 @@
 from fastapi.testclient import TestClient
 
-
-def create_expense(client: TestClient, raw_text: str, source: str = "card") -> None:
-    response = client.post("/expenses", json={"raw_text": raw_text, "source": source})
-    assert response.status_code == 201
+from tests.conftest import CreateExpense
 
 
-def test_monthly_summary(client: TestClient) -> None:
-    create_expense(client, "Spent 10 EUR at Starbucks for coffee 2026-05-01")
-    create_expense(client, "Spent 15 EUR at Starbucks for lunch 2026-05-02")
-    create_expense(client, "Spent 7 EUR on bus 2026-05-03", source="cash")
-    create_expense(client, "Spent 99 EUR on coffee 2026-06-01")
-    create_expense(client, "Spent 100 RON on coffee 2026-05-01")
+def test_monthly_summary(client: TestClient, create_expense: CreateExpense) -> None:
+    create_expense("Spent 10 EUR at Starbucks for coffee 2026-05-01")
+    create_expense("Spent 15 EUR at Starbucks for lunch 2026-05-02")
+    create_expense("Spent 7 EUR on bus 2026-05-03", source="cash")
+    create_expense("Spent 99 EUR on coffee 2026-06-01")
+    create_expense("Spent 100 RON on coffee 2026-05-01")
 
     response = client.get("/summary/monthly", params={"year": 2026, "month": 5, "currency": "EUR"})
 
@@ -29,9 +26,9 @@ def test_monthly_summary(client: TestClient) -> None:
     ]
 
 
-def test_monthly_summary_defaults_to_eur(client: TestClient) -> None:
-    create_expense(client, "Spent 11 EUR on coffee 2026-05-01")
-    create_expense(client, "Spent 40 USD on coffee 2026-05-01")
+def test_monthly_summary_defaults_to_eur(client: TestClient, create_expense: CreateExpense) -> None:
+    create_expense("Spent 11 EUR on coffee 2026-05-01")
+    create_expense("Spent 40 USD on coffee 2026-05-01")
 
     response = client.get("/summary/monthly", params={"year": 2026, "month": 5})
 
@@ -42,11 +39,11 @@ def test_monthly_summary_defaults_to_eur(client: TestClient) -> None:
     assert body["transaction_count"] == 1
 
 
-def test_category_summary(client: TestClient) -> None:
-    create_expense(client, "Spent 10 EUR on coffee 2026-05-01")
-    create_expense(client, "Spent 5 EUR on lunch 2026-05-03")
-    create_expense(client, "Spent 7 EUR on bus 2026-05-04")
-    create_expense(client, "Spent 20 EUR on rent 2026-05-09")
+def test_category_summary(client: TestClient, create_expense: CreateExpense) -> None:
+    create_expense("Spent 10 EUR on coffee 2026-05-01")
+    create_expense("Spent 5 EUR on lunch 2026-05-03")
+    create_expense("Spent 7 EUR on bus 2026-05-04")
+    create_expense("Spent 20 EUR on rent 2026-05-09")
 
     response = client.get(
         "/summary/category",
@@ -65,4 +62,3 @@ def test_category_summary(client: TestClient) -> None:
             {"category": "transport", "total": "7.00"},
         ],
     }
-

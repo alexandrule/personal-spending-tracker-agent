@@ -1,63 +1,28 @@
 from datetime import date
-from decimal import Decimal
 
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
-from app.models.budget import Budget
-from app.models.expense import Expense
-
-
-def add_expense(
-    db_session: Session,
-    amount: str,
-    category: str,
-    spent_on: date,
-    merchant: str | None = None,
-    currency: str = "EUR",
-) -> None:
-    db_session.add(
-        Expense(
-            amount=Decimal(amount),
-            currency=currency,
-            category=category,
-            merchant=merchant,
-            date=spent_on,
-            description=f"{category} expense",
-            source="card",
-        )
-    )
-    db_session.commit()
-
-
-def add_budget(db_session: Session, category: str, monthly_limit: str, currency: str = "EUR") -> None:
-    db_session.add(
-        Budget(
-            category=category,
-            monthly_limit=Decimal(monthly_limit),
-            currency=currency,
-        )
-    )
-    db_session.commit()
+from tests.conftest import AddBudget, AddExpense
 
 
 def test_insights_endpoint_returns_deterministic_insights(
     client: TestClient,
-    db_session: Session,
+    add_expense: AddExpense,
+    add_budget: AddBudget,
 ) -> None:
-    add_expense(db_session, "40.00", "food", date(2026, 4, 24), merchant="Old Cafe")
-    add_expense(db_session, "20.00", "transport", date(2026, 4, 25), merchant="Metro")
+    add_expense("40.00", "food", date(2026, 4, 24), merchant="Old Cafe")
+    add_expense("20.00", "transport", date(2026, 4, 25), merchant="Metro")
 
-    add_expense(db_session, "20.00", "food", date(2026, 5, 1), merchant="Starbucks")
-    add_expense(db_session, "25.00", "food", date(2026, 5, 2), merchant="Starbucks")
-    add_expense(db_session, "160.00", "food", date(2026, 5, 3), merchant="Fancy Restaurant")
-    add_expense(db_session, "35.00", "transport", date(2026, 5, 4), merchant="Metro")
-    add_expense(db_session, "40.00", "transport", date(2026, 5, 5), merchant="Metro")
-    add_expense(db_session, "50.00", "health", date(2026, 5, 6), merchant="Pharmacy")
-    add_expense(db_session, "999.00", "food", date(2026, 5, 6), merchant="Ignored", currency="USD")
+    add_expense("20.00", "food", date(2026, 5, 1), merchant="Starbucks")
+    add_expense("25.00", "food", date(2026, 5, 2), merchant="Starbucks")
+    add_expense("160.00", "food", date(2026, 5, 3), merchant="Fancy Restaurant")
+    add_expense("35.00", "transport", date(2026, 5, 4), merchant="Metro")
+    add_expense("40.00", "transport", date(2026, 5, 5), merchant="Metro")
+    add_expense("50.00", "health", date(2026, 5, 6), merchant="Pharmacy")
+    add_expense("999.00", "food", date(2026, 5, 6), merchant="Ignored", currency="USD")
 
-    add_budget(db_session, "food", "180.00")
-    add_budget(db_session, "transport", "100.00")
+    add_budget("food", "180.00")
+    add_budget("transport", "100.00")
 
     response = client.get(
         "/insights",

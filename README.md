@@ -13,18 +13,55 @@ Private FastAPI backend for tracking personal expenses from chat-style input in 
 
 ## Setup
 
+Create a virtual environment, install dependencies, and prepare local environment variables:
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
-# Edit .env and replace all placeholder values before starting services.
+```
+
+Edit `.env` and replace all placeholder values before starting services.
+
+Start PostgreSQL, apply migrations, and run the API:
+
+```bash
 docker compose up -d postgres
 python -m alembic upgrade head
 python -m uvicorn app.main:app --reload
 ```
 
 API docs are available at `http://localhost:8000/docs`.
+
+## Migrations
+
+Apply all migrations:
+
+```bash
+python -m alembic upgrade head
+```
+
+Create a new migration after changing SQLAlchemy models:
+
+```bash
+python -m alembic revision --autogenerate -m "describe change"
+```
+
+Render migration SQL without applying it:
+
+```bash
+python -m alembic upgrade head --sql
+```
+
+## Tests and Linting
+
+Run the full validation suite:
+
+```bash
+python -m pytest
+python -m ruff check .
+```
 
 ## Docker
 
@@ -63,14 +100,75 @@ The API validates request bodies and query parameters with Pydantic and FastAPI.
 
 ## Main Flow
 
-`POST /chat/expenses` accepts natural language spending text, extracts a structured expense through the configured extractor, validates the result, and stores it.
+`POST /chat` accepts natural-language messages, routes them to expense capture, summaries, insights, or a helpful fallback. The routing is deterministic today and isolated so an LLM router can replace it later.
+
+`POST /expenses/parse` parses natural-language spending text without saving it.
+
+`POST /expenses` parses natural-language spending text and stores a valid expense.
 
 The initial `fake` extractor is deterministic and local. It keeps development unblocked while preserving the interface needed for a future hosted LLM adapter or voice transcription pipeline.
 
-## Example
+## API Examples
+
+Parse an expense without saving:
 
 ```bash
-curl -X POST http://localhost:8000/chat/expenses \
+curl -X POST http://localhost:8000/expenses/parse \
   -H "Content-Type: application/json" \
-  -d '{"text":"Am cheltuit 45 lei pe mancare la pranz","language_hint":"ro"}'
+  -d '{"raw_text":"Am cheltuit 25 lei pe taxi ieri","current_date":"2026-05-05"}'
 ```
+
+Create an expense:
+
+```bash
+curl -X POST http://localhost:8000/expenses \
+  -H "Content-Type: application/json" \
+  -d '{"raw_text":"10 euro pe cafea","source":"cash","current_date":"2026-05-05"}'
+```
+
+List expenses with filters:
+
+```bash
+curl "http://localhost:8000/expenses?date_from=2026-05-01&date_to=2026-05-31&category=food&limit=20&offset=0"
+```
+
+Create a monthly budget:
+
+```bash
+curl -X POST http://localhost:8000/budgets \
+  -H "Content-Type: application/json" \
+  -d '{"category":"food","monthly_limit":"300.00","currency":"EUR"}'
+```
+
+Get a monthly summary:
+
+```bash
+curl "http://localhost:8000/summary/monthly?year=2026&month=5&currency=EUR"
+```
+
+Get category totals:
+
+```bash
+curl "http://localhost:8000/summary/category?date_from=2026-05-01&date_to=2026-05-31&currency=EUR"
+```
+
+Get deterministic insights:
+
+```bash
+curl "http://localhost:8000/insights?date_from=2026-05-01&date_to=2026-05-31&currency=EUR"
+```
+
+Use the chat endpoint:
+
+```bash
+curl -X POST http://localhost:8000/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message":"rezumat mai 2026"}'
+```
+
+## TODO
+
+- Add voice input with local or configurable transcription.
+- Add bank/card import workflows with duplicate detection.
+- Replace the deterministic parser/router with an LLM-backed parser behind the existing interfaces.
+- Add authentication if the API is exposed beyond a trusted local network.
