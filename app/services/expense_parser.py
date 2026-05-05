@@ -109,6 +109,16 @@ CATEGORY_KEYWORDS = {
     },
 }
 
+MERCHANT_CATEGORY_HINTS = {
+    "lidl": ExpenseCategory.FOOD,
+    "kaufland": ExpenseCategory.FOOD,
+    "starbucks": ExpenseCategory.FOOD,
+    "mcdonalds": ExpenseCategory.FOOD,
+    "restaurant": ExpenseCategory.FOOD,
+    "uber": ExpenseCategory.TRANSPORT,
+    "bolt": ExpenseCategory.TRANSPORT,
+}
+
 
 class DeterministicExpenseParser:
     def __init__(self, default_currency: str | None = None) -> None:
@@ -149,22 +159,47 @@ class DeterministicExpenseParser:
 
     def _extract_category(self, text: str) -> ExpenseCategory:
         words = set(re.findall(r"\w+", text))
+        for merchant, category in MERCHANT_CATEGORY_HINTS.items():
+            if merchant in words:
+                return category
         for category, keywords in CATEGORY_KEYWORDS.items():
             if words & keywords:
                 return category
         return ExpenseCategory.OTHER
 
     def _extract_merchant(self, text: str) -> str | None:
+        leading_merchant = self._extract_leading_merchant(text)
+        if leading_merchant is not None:
+            return leading_merchant
+
         match = re.search(r"\b(?:at|from|la|de la)\s+([A-ZĂÂÎȘȚ][\wĂÂÎȘȚăâîșț& .'-]{1,80})", text)
+        if match is not None:
+            merchant = self._clean_merchant(match.group(1))
+            return merchant or None
+
+        lower_match = re.search(r"\b(?:la|de la)\s+([a-zăâîșț][\wăâîșț& .'-]{1,80})", text)
+        if lower_match is None:
+            return None
+
+        merchant = self._clean_merchant(lower_match.group(1))
+        return merchant or None
+
+    def _extract_leading_merchant(self, text: str) -> str | None:
+        match = re.match(r"^\s*([A-ZĂÂÎȘȚ][\wĂÂÎȘȚăâîșț&.'-]{1,80})\s+\d", text)
         if match is None:
             return None
-        merchant = re.split(
+        merchant = match.group(1).strip(" .")
+        if merchant.lower() in SPENDING_MARKERS | {"am"}:
+            return None
+        return merchant or None
+
+    def _clean_merchant(self, value: str) -> str:
+        return re.split(
             r"\b(?:today|yesterday|azi|ieri|on|pe|cu|for|pentru|\d{4}-\d{2}-\d{2})\b",
-            match.group(1),
+            value,
             maxsplit=1,
             flags=re.IGNORECASE,
         )[0].strip(" .")
-        return merchant or None
 
     def _extract_date(self, text: str, current_date: date) -> date:
         iso_match = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", text)

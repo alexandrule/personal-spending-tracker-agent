@@ -11,6 +11,7 @@ from app.repositories.expense_repository import ExpenseRepository
 from app.repositories.insights_repository import InsightsRepository
 from app.repositories.summary_repository import SummaryRepository
 from app.services.budget_service import BudgetService
+from app.services.chat_service import RuleBasedChatService
 from app.services.expense_service import ExpenseService
 from app.services.expense_parser import DeterministicExpenseParser, ExpenseParser
 from app.services.extraction_service import ExtractionService
@@ -44,6 +45,20 @@ def get_summary_service(db: Session = Depends(get_db)) -> SummaryService:
 
 def get_insights_service(db: Session = Depends(get_db)) -> InsightsService:
     return InsightsService(InsightsRepository(db))
+
+
+def get_chat_service(
+    expense_service: ExpenseService = Depends(get_expense_service),
+    expense_parser: ExpenseParser = Depends(get_expense_parser),
+    summary_service: SummaryService = Depends(get_summary_service),
+    insights_service: InsightsService = Depends(get_insights_service),
+) -> RuleBasedChatService:
+    return RuleBasedChatService(
+        expense_service=expense_service,
+        expense_parser=expense_parser,
+        summary_service=summary_service,
+        insights_service=insights_service,
+    )
 
 
 def get_extraction_service(

@@ -1,6 +1,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.domain.categories import ExpenseCategory
 from app.services.expense_parser import DeterministicExpenseParser
 
@@ -67,4 +69,95 @@ def test_parser_returns_error_when_no_spending_input_detected() -> None:
 
     assert result.error == "No spending input provided"
     assert result.amount is None
+    assert result.category is None
+
+
+@pytest.mark.parametrize(
+    (
+        "raw_text",
+        "expected_amount",
+        "expected_currency",
+        "expected_category",
+        "expected_merchant",
+        "expected_date",
+    ),
+    [
+        (
+            "Am cheltuit 25 lei pe taxi ieri",
+            Decimal("25.00"),
+            "RON",
+            ExpenseCategory.TRANSPORT,
+            None,
+            date(2026, 5, 4),
+        ),
+        (
+            "10 euro pe cafea",
+            Decimal("10.00"),
+            "EUR",
+            ExpenseCategory.FOOD,
+            None,
+            date(2026, 5, 5),
+        ),
+        (
+            "Am dat 50 lei pe benzină",
+            Decimal("50.00"),
+            "RON",
+            ExpenseCategory.TRANSPORT,
+            None,
+            date(2026, 5, 5),
+        ),
+        (
+            "Lidl 120 lei azi",
+            Decimal("120.00"),
+            "RON",
+            ExpenseCategory.FOOD,
+            "Lidl",
+            date(2026, 5, 5),
+        ),
+        (
+            "ieri am plătit 35 EUR la restaurant",
+            Decimal("35.00"),
+            "EUR",
+            ExpenseCategory.FOOD,
+            "restaurant",
+            date(2026, 5, 4),
+        ),
+        (
+            "Uber 20 lei ieri",
+            Decimal("20.00"),
+            "RON",
+            ExpenseCategory.TRANSPORT,
+            "Uber",
+            date(2026, 5, 4),
+        ),
+    ],
+)
+def test_parser_supports_romanian_and_mixed_language_inputs(
+    raw_text: str,
+    expected_amount: Decimal,
+    expected_currency: str,
+    expected_category: ExpenseCategory,
+    expected_merchant: str | None,
+    expected_date: date,
+) -> None:
+    parser = DeterministicExpenseParser()
+
+    result = parser.parse(raw_text, current_date=date(2026, 5, 5))
+
+    assert result.error is None
+    assert result.amount == expected_amount
+    assert result.currency == expected_currency
+    assert result.category == expected_category
+    assert result.merchant == expected_merchant
+    assert result.date == expected_date
+
+
+def test_parser_returns_error_for_romanian_non_spending_input() -> None:
+    parser = DeterministicExpenseParser()
+
+    result = parser.parse("salut, ce faci?", current_date=date(2026, 5, 5))
+
+    assert result.error == "No spending input provided"
+    assert result.amount is None
+    assert result.currency is None
     assert result.category is None
