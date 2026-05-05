@@ -11,7 +11,7 @@ def test_chat_expense_accepts_romanian(client: TestClient) -> None:
     body = response.json()
     assert body["extractor"] == "fake"
     assert body["expense"]["amount"] == "45.00"
-    assert body["expense"]["currency"] == "MDL"
+    assert body["expense"]["currency"] == "RON"
     assert body["expense"]["category"] == "food"
     assert body["expense"]["source"] == "chat"
     assert body["expense"]["raw_input"] == "Am cheltuit 45 lei pe mancare la pranz"
