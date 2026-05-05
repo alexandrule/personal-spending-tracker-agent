@@ -7,10 +7,12 @@ from app.db import SessionLocal
 from app.llm.base import ExpenseExtractor
 from app.llm.factory import get_expense_extractor
 from app.repositories.expense_repository import ExpenseRepository
+from app.repositories.insights_repository import InsightsRepository
 from app.repositories.summary_repository import SummaryRepository
 from app.services.expense_service import ExpenseService
 from app.services.expense_parser import DeterministicExpenseParser, ExpenseParser
 from app.services.extraction_service import ExtractionService
+from app.services.insights_service import InsightsService
 from app.services.summary_service import SummaryService
 
 
@@ -32,6 +34,10 @@ def get_expense_parser() -> ExpenseParser:
 
 def get_summary_service(db: Session = Depends(get_db)) -> SummaryService:
     return SummaryService(SummaryRepository(db))
+
+
+def get_insights_service(db: Session = Depends(get_db)) -> InsightsService:
+    return InsightsService(InsightsRepository(db))
 
 
 def get_extraction_service(
