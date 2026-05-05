@@ -1,0 +1,2 @@
+"""Personal spending tracker backend."""
+
