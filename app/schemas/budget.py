@@ -23,6 +23,10 @@ class BudgetCreate(BudgetBase):
     pass
 
 
+class BudgetUpdate(BudgetBase):
+    pass
+
+
 class BudgetRead(BudgetBase):
     id: UUID
     created_at: datetime

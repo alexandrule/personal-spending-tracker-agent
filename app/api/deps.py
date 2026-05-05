@@ -6,9 +6,11 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal
 from app.llm.base import ExpenseExtractor
 from app.llm.factory import get_expense_extractor
+from app.repositories.budget_repository import BudgetRepository
 from app.repositories.expense_repository import ExpenseRepository
 from app.repositories.insights_repository import InsightsRepository
 from app.repositories.summary_repository import SummaryRepository
+from app.services.budget_service import BudgetService
 from app.services.expense_service import ExpenseService
 from app.services.expense_parser import DeterministicExpenseParser, ExpenseParser
 from app.services.extraction_service import ExtractionService
@@ -30,6 +32,10 @@ def get_expense_service(db: Session = Depends(get_db)) -> ExpenseService:
 
 def get_expense_parser() -> ExpenseParser:
     return DeterministicExpenseParser()
+
+
+def get_budget_service(db: Session = Depends(get_db)) -> BudgetService:
+    return BudgetService(BudgetRepository(db))
 
 
 def get_summary_service(db: Session = Depends(get_db)) -> SummaryService:
