@@ -213,7 +213,7 @@ async def test_hybrid_parser_non_expense_without_llm_returns_expected_error() ->
 
 
 @pytest.mark.asyncio
-async def test_hybrid_parser_rejects_invalid_llm_output() -> None:
+async def test_hybrid_parser_preserves_deterministic_error_when_llm_output_is_invalid() -> None:
     class BadLLMClient:
         async def chat(self, messages: list[dict], temperature: float = 0) -> str:
             return "not json"
@@ -225,4 +225,4 @@ async def test_hybrid_parser_rejects_invalid_llm_output() -> None:
 
     result = await parser.parse("salut, ce faci?", current_date=date(2026, 5, 5))
 
-    assert result.error == "Expense parser temporarily unavailable"
+    assert result.error == "No spending input provided"

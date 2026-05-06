@@ -3,6 +3,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from app.core.config import settings
+from app.repositories.telegram_update_repository import TelegramUpdateRepository
 from app.schemas.chat import ChatRequest
 from app.schemas.telegram import TelegramMessage, TelegramWebhookResponse
 from app.services.chat_service import ChatRouter
@@ -60,14 +61,27 @@ class TelegramWebhookService:
     def __init__(
         self,
         chat_router: ChatRouter,
+        update_repository: TelegramUpdateRepository,
         message_sender: Callable[[int | str, str], Awaitable[None]] = send_message,
     ) -> None:
         self.chat_router = chat_router
+        self.update_repository = update_repository
         self.message_sender = message_sender
 
     async def handle_update(self, update: dict) -> TelegramWebhookResponse:
         message = extract_message(update)
         if message is None:
+            return TelegramWebhookResponse(ignored=True)
+
+        update_id = update.get("update_id")
+        if not isinstance(update_id, int):
+            return TelegramWebhookResponse(ignored=True)
+        claimed = self.update_repository.claim(
+            update_id=update_id,
+            chat_id=message.chat.id,
+            message_text=message.text,
+        )
+        if not claimed:
             return TelegramWebhookResponse(ignored=True)
 
         chat_response = await self.chat_router.handle(ChatRequest(message=message.text or ""))

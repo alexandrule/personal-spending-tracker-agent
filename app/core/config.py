@@ -34,6 +34,13 @@ class Settings(BaseSettings):
             return value
         return [origin.strip() for origin in value.split(",") if origin.strip()]
 
+    @field_validator("openai_api_key", "openrouter_api_key", "telegram_bot_token", "telegram_webhook_secret", mode="before")
+    @classmethod
+    def blank_strings_to_none(cls, value: str | None) -> str | None:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
 
 @lru_cache
 def get_settings() -> Settings:

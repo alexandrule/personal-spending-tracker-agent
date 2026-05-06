@@ -33,9 +33,34 @@ def test_chat_returns_english_monthly_summary(
     body = response.json()
     assert body["action"] == "summary"
     assert body["language"] == "en"
-    assert body["message"] == "Here is your spending summary."
+    assert body["message"] == (
+        "Summary for 2026-05: 25.00 EUR across 2 transaction(s). "
+        "Categories: food: 10.00 EUR, transport: 15.00 EUR. "
+        "Top merchants: Metro: 15.00 EUR, Starbucks: 10.00 EUR."
+    )
     assert body["data"]["total_amount"] == "25.00"
     assert body["data"]["transaction_count"] == 2
+
+
+def test_chat_returns_romanian_monthly_summary_in_ron(
+    client: TestClient,
+    add_expense: AddExpense,
+) -> None:
+    add_expense("400.00", "transport", date(2026, 5, 6), currency="RON")
+
+    response = client.post("/chat", json={"message": "rezumat mai 2026 lei"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "summary"
+    assert body["language"] == "ro"
+    assert body["message"] == (
+        "Rezumat pentru 2026-05: 400.00 RON în 1 tranzacție/tranzacții. "
+        "Categorii: transport: 400.00 RON."
+    )
+    assert body["data"]["total_amount"] == "400.00"
+    assert body["data"]["currency"] == "RON"
+    assert body["data"]["transaction_count"] == 1
 
 
 def test_chat_returns_romanian_insights(

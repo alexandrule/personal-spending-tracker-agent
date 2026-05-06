@@ -184,6 +184,7 @@ Create a bot with BotFather, then set local secrets in `.env`:
 ```bash
 TELEGRAM_BOT_TOKEN=<telegram_bot_token>
 TELEGRAM_WEBHOOK_SECRET=<telegram_webhook_secret>
+PUBLIC_BASE_URL=https://your-public-api-url
 ```
 
 Telegram requires a public HTTPS URL for webhooks. For local development, you can expose the running API with a free Cloudflare Quick Tunnel:
@@ -200,13 +201,36 @@ PUBLIC_BASE_URL=https://your-generated-url.trycloudflare.com
 
 Quick Tunnel URLs are temporary. If the tunnel restarts and the URL changes, update `PUBLIC_BASE_URL` and register the webhook again.
 
-Register the webhook with Telegram using your public API URL and the same secret token:
+If the app is running with Docker, rebuild after changing `.env` so the API container sees the latest values:
+
+```bash
+docker compose down
+docker compose up --build
+```
+
+Keep the API and `cloudflared` running. In a second terminal, register the webhook with Telegram using your public API URL and the same secret token:
+
+```bash
+docker compose run --rm api python scripts/set_telegram_webhook.py
+```
+
+Run the command exactly once as shown. The final argument must be `scripts/set_telegram_webhook.py`.
+
+If you are running the API outside Docker, use:
 
 ```bash
 python scripts/set_telegram_webhook.py
 ```
 
 The API ignores non-text Telegram updates for now. Text messages are routed through the same chat service as `POST /chat`, and the bot replies with the chat service response via Telegram `sendMessage`. The bot token is read from the environment and is never included in application responses.
+
+Telegram webhook updates are processed idempotently by `update_id`. If Telegram retries the same update, the API returns success but skips the duplicate so the same message does not create another expense.
+
+After pulling changes that add database tables, apply migrations before using the bot:
+
+```bash
+docker compose run --rm api python -m alembic upgrade head
+```
 
 ## TODO
 

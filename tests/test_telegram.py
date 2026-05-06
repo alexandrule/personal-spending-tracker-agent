@@ -74,6 +74,25 @@ def test_telegram_webhook_handles_valid_text_message(
     assert telegram_client.sent_messages == [(12345, "handled: Am cheltuit 25 lei pe taxi")]
 
 
+def test_telegram_webhook_ignores_duplicate_update_id(
+    client: TestClient,
+    telegram_fakes: tuple[FakeChatService, FakeTelegramClient],
+) -> None:
+    chat_service, telegram_client = telegram_fakes
+    update = telegram_update("Am cheltuit 25 lei pe taxi")
+    headers = {"X-Telegram-Bot-Api-Secret-Token": "secret"}
+
+    first_response = client.post("/telegram/webhook", json=update, headers=headers)
+    second_response = client.post("/telegram/webhook", json=update, headers=headers)
+
+    assert first_response.status_code == 200
+    assert first_response.json() == {"ok": True, "ignored": False, "action": "expense_created"}
+    assert second_response.status_code == 200
+    assert second_response.json() == {"ok": True, "ignored": True, "action": None}
+    assert chat_service.messages == ["Am cheltuit 25 lei pe taxi"]
+    assert telegram_client.sent_messages == [(12345, "handled: Am cheltuit 25 lei pe taxi")]
+
+
 def test_telegram_webhook_ignores_non_text_update(
     client: TestClient,
     telegram_fakes: tuple[FakeChatService, FakeTelegramClient],

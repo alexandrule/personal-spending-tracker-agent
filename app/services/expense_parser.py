@@ -256,6 +256,8 @@ class HybridExpenseParser:
             llm_data = await self.llm_client.parse_expense(raw_text=text, current_date=effective_date)
             return ExpenseParseResult.model_validate(llm_data)
         except Exception:
+            if deterministic_result.error is not None:
+                return deterministic_result
             return ExpenseParseResult(error="Expense parser temporarily unavailable")
 
     def _is_good_enough(self, result: ExpenseParseResult) -> bool:

@@ -6,6 +6,7 @@ from app.domain.language import Language
 from app.domain.source import ExpenseSource
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.expense import ExpenseRead
+from app.schemas.summary import MonthlySummaryResponse
 from app.services.expense_parser import AsyncExpenseParser
 from app.services.expense_service import ExpenseService
 from app.services.insights_service import InsightsService
@@ -69,14 +70,11 @@ class RuleBasedChatService:
 
         if self._asks_for_summary(normalized):
             year, month = self._extract_year_month(normalized)
-            summary = self.summary_service.monthly_summary(year=year, month=month)
+            currency = self._extract_currency(normalized)
+            summary = self.summary_service.monthly_summary(year=year, month=month, currency=currency)
             return ChatResponse(
                 action="summary",
-                message=self._localized(
-                    language,
-                    en="Here is your spending summary.",
-                    ro="Iată rezumatul cheltuielilor tale.",
-                ),
+                message=self._summary_message(language, year, month, summary),
                 language=language,
                 data=summary.model_dump(mode="json"),
             )
@@ -170,6 +168,18 @@ class RuleBasedChatService:
         today = date.today()
         return date(today.year, today.month, 1), today
 
+    def _extract_currency(self, text: str) -> str | None:
+        words = set(re.findall(r"\w+", text.lower()))
+        if words & {"ron", "lei", "leu"}:
+            return "RON"
+        if words & {"eur", "euro"}:
+            return "EUR"
+        if words & {"mdl"}:
+            return "MDL"
+        if words & {"usd", "dollar", "dollars", "dolari"}:
+            return "USD"
+        return None
+
     def _detect_language(self, text: str) -> Language:
         words = set(re.findall(r"\w+", text))
         if words & ROMANIAN_MARKERS:
@@ -178,3 +188,55 @@ class RuleBasedChatService:
 
     def _localized(self, language: Language, en: str, ro: str) -> str:
         return ro if language == Language.ROMANIAN else en
+
+    def _summary_message(
+        self,
+        language: Language,
+        year: int,
+        month: int,
+        summary: MonthlySummaryResponse,
+    ) -> str:
+        total = f"{summary.total_amount:.2f} {summary.currency}"
+        period = f"{year}-{month:02d}"
+        count = summary.transaction_count
+
+        if count == 0:
+            return self._localized(
+                language,
+                en=f"No expenses found for {period} in {summary.currency}.",
+                ro=f"Nu am găsit cheltuieli pentru {period} în {summary.currency}.",
+            )
+
+        category_text = ", ".join(
+            f"{item.category.value}: {item.total:.2f} {summary.currency}"
+            for item in summary.total_by_category[:5]
+        )
+        merchant_text = ", ".join(
+            f"{item.merchant}: {item.total:.2f} {summary.currency}"
+            for item in summary.top_merchants[:3]
+        )
+
+        details = []
+        if category_text:
+            details.append(
+                self._localized(
+                    language,
+                    en=f"Categories: {category_text}.",
+                    ro=f"Categorii: {category_text}.",
+                )
+            )
+        if merchant_text:
+            details.append(
+                self._localized(
+                    language,
+                    en=f"Top merchants: {merchant_text}.",
+                    ro=f"Comercianți principali: {merchant_text}.",
+                )
+            )
+
+        intro = self._localized(
+            language,
+            en=f"Summary for {period}: {total} across {count} transaction(s).",
+            ro=f"Rezumat pentru {period}: {total} în {count} tranzacție/tranzacții.",
+        )
+        return " ".join([intro, *details])

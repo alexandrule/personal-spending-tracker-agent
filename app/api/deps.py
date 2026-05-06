@@ -12,6 +12,7 @@ from app.repositories.budget_repository import BudgetRepository
 from app.repositories.expense_repository import ExpenseRepository
 from app.repositories.insights_repository import InsightsRepository
 from app.repositories.summary_repository import SummaryRepository
+from app.repositories.telegram_update_repository import TelegramUpdateRepository
 from app.services.budget_service import BudgetService
 from app.services.chat_service import RuleBasedChatService
 from app.services.expense_service import ExpenseService
@@ -85,13 +86,22 @@ def get_telegram_message_sender() -> Callable[[int | str, str], Awaitable[None]]
     return send_message
 
 
+def get_telegram_update_repository(db: Session = Depends(get_db)) -> TelegramUpdateRepository:
+    return TelegramUpdateRepository(db)
+
+
 def get_telegram_service(
     chat_service: RuleBasedChatService = Depends(get_chat_service),
+    update_repository: TelegramUpdateRepository = Depends(get_telegram_update_repository),
     message_sender: Callable[[int | str, str], Awaitable[None]] = Depends(
         get_telegram_message_sender
     ),
 ) -> TelegramWebhookService:
-    return TelegramWebhookService(chat_router=chat_service, message_sender=message_sender)
+    return TelegramWebhookService(
+        chat_router=chat_service,
+        update_repository=update_repository,
+        message_sender=message_sender,
+    )
 
 
 def get_extraction_service(
