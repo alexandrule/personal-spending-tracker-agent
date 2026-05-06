@@ -1,0 +1,61 @@
+# Name of the deployed service. Kamal uses this for container, network, and
+# accessory naming, so keep it stable after the first production deploy.
+service: personal-spending-tracker-agent
+
+# Replace this with your registry image, for example:
+# image: your-dockerhub-user/personal-spending-tracker-agent
+# image: ghcr.io/your-github-user/personal-spending-tracker-agent
+image: your-registry-user/personal-spending-tracker-agent
+
+servers:
+  web:
+    - YOUR_VPS_IP
+
+proxy:
+  host: api.yourdomain.com
+  app_port: 8000
+  ssl: true
+  healthcheck:
+    path: /health
+    interval: 3
+    timeout: 3
+
+registry:
+  username: your-registry-user
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+env:
+  clear:
+    APP_NAME: "Personal Spending Tracker Agent"
+    APP_ENV: production
+    DEFAULT_CURRENCY: EUR
+    LLM_PROVIDER: openrouter
+    OPENROUTER_MODEL: openrouter/free
+    OPENROUTER_BASE_URL: https://openrouter.ai/api/v1
+    OPENROUTER_HTTP_REFERER: https://api.yourdomain.com
+    OPENROUTER_APP_TITLE: spending-agent
+    PUBLIC_BASE_URL: https://api.yourdomain.com
+    CORS_ORIGINS: https://api.yourdomain.com
+    RATE_LIMIT_ENABLED: "true"
+    RATE_LIMIT_PER_MINUTE: "60"
+  secret:
+    - DATABASE_URL
+    - OPENROUTER_API_KEY
+    - TELEGRAM_BOT_TOKEN
+    - TELEGRAM_WEBHOOK_SECRET
+
+accessories:
+  postgres:
+    image: postgres:16-alpine
+    host: YOUR_VPS_IP
+    env:
+      clear:
+        POSTGRES_DB: spending_tracker
+        POSTGRES_USER: spending_user
+      secret:
+        - POSTGRES_PASSWORD
+    directories:
+      - postgres-data:/var/lib/postgresql/data
+    options:
+      restart: unless-stopped

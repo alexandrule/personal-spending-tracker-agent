@@ -6,9 +6,13 @@ __pycache__/
 .venv/
 venv/
 .env
+.kamal/secrets
+.kamal/secrets.*
+.kamal/secrets-common
+.kamal/secrets-common.*
+!.kamal/secrets.example
 htmlcov/
 .coverage
 dist/
 build/
 *.egg-info/
-

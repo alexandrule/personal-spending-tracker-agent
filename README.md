@@ -84,6 +84,96 @@ Health check:
 curl http://localhost:8000/health
 ```
 
+## VPS Deployment with Kamal
+
+Kamal deploys the FastAPI container to a VPS, runs PostgreSQL as a managed accessory container, and routes HTTPS traffic through Kamal Proxy. The committed `config/deploy.yml` is a production template; replace the placeholder registry, host, and domain values before deploying.
+
+Prerequisites:
+
+- A VPS with SSH access, ideally Ubuntu 22.04 or 24.04.
+- DNS pointing your API hostname, for example `api.yourdomain.com`, to the VPS IP.
+- Ports `80` and `443` open on the VPS.
+- A container registry account, such as Docker Hub or GHCR.
+- Kamal installed locally:
+
+```bash
+gem install kamal
+```
+
+Edit `config/deploy.yml`:
+
+- Replace `YOUR_VPS_IP` with your server IP.
+- Replace `api.yourdomain.com` with your production API hostname.
+- Replace `your-registry-user/personal-spending-tracker-agent` with your image name.
+- Replace `your-registry-user` with your registry username.
+
+Create production secrets:
+
+```bash
+cp .kamal/secrets.example .kamal/secrets
+```
+
+Then edit `.kamal/secrets` and set real values. Keep `.kamal/secrets` private; it is ignored by git.
+
+If you use 1Password, install and sign in to the `op` CLI first:
+
+```bash
+op signin
+```
+
+Then `.kamal/secrets` can read secrets directly from 1Password:
+
+```bash
+KAMAL_REGISTRY_PASSWORD=$(op read "op://Private/Docker Hub/token")
+POSTGRES_PASSWORD=$(op read "op://Private/Spending Tracker/Postgres password")
+DATABASE_URL=$(op read "op://Private/Spending Tracker/Database URL")
+OPENROUTER_API_KEY=$(op read "op://Private/OpenRouter/API key")
+TELEGRAM_BOT_TOKEN=$(op read "op://Private/Telegram Spending Bot/token")
+TELEGRAM_WEBHOOK_SECRET=$(op read "op://Private/Telegram Spending Bot/webhook secret")
+```
+
+Adjust the vault, item, and field names to match your 1Password setup. Kamal evaluates these commands when it needs the secrets, and only the secret names are referenced from `config/deploy.yml`.
+
+Deploy to a fresh VPS:
+
+```bash
+kamal setup
+```
+
+Deploy later changes:
+
+```bash
+kamal deploy
+```
+
+Run database migrations after the first deploy and whenever new migrations are added:
+
+```bash
+kamal app exec 'python -m alembic upgrade head'
+```
+
+Check production health:
+
+```bash
+curl https://api.yourdomain.com/health
+```
+
+Register the Telegram webhook against the production URL:
+
+```bash
+kamal app exec 'python scripts/set_telegram_webhook.py'
+```
+
+Useful production commands:
+
+```bash
+kamal app logs
+kamal accessory logs postgres
+kamal accessory exec postgres 'pg_dump -U spending_user spending_tracker' > backup.sql
+```
+
+Back up PostgreSQL before major changes. The accessory keeps data in a persistent `postgres-data` directory on the VPS, but that is not a substitute for off-server backups.
+
 ## Privacy and Local Deployment
 
 This project is designed for private, local-first spending data. Do not commit `.env`, API keys, database passwords, exported bank data, or production connection strings. The committed `.env.example` uses placeholders only; copy it to `.env` and fill in local values on your machine.
