@@ -186,6 +186,20 @@ TELEGRAM_BOT_TOKEN=<telegram_bot_token>
 TELEGRAM_WEBHOOK_SECRET=<telegram_webhook_secret>
 ```
 
+Telegram requires a public HTTPS URL for webhooks. For local development, you can expose the running API with a free Cloudflare Quick Tunnel:
+
+```bash
+cloudflared tunnel --url http://localhost:8000
+```
+
+Copy the generated `https://...trycloudflare.com` URL into `.env`:
+
+```bash
+PUBLIC_BASE_URL=https://your-generated-url.trycloudflare.com
+```
+
+Quick Tunnel URLs are temporary. If the tunnel restarts and the URL changes, update `PUBLIC_BASE_URL` and register the webhook again.
+
 Register the webhook with Telegram using your public API URL and the same secret token:
 
 ```bash
