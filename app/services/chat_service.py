@@ -4,6 +4,7 @@ from typing import Protocol
 
 from app.domain.language import Language
 from app.domain.source import ExpenseSource
+from app.models.expense import Expense
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.schemas.expense import ExpenseRead
 from app.schemas.summary import MonthlySummaryResponse
@@ -31,6 +32,19 @@ ROMANIAN_MARKERS = {
     "analiză",
     "analiza",
     "salut",
+    "anulează",
+    "anuleaza",
+    "șterge",
+    "sterge",
+}
+UNDO_COMMANDS = {
+    "undo",
+    "/undo",
+    "delete last",
+    "anulează",
+    "anuleaza",
+    "șterge ultima",
+    "sterge ultima",
 }
 SUMMARY_KEYWORDS = {"summary", "summarize", "total", "spending", "cheltuieli", "rezumat", "totalul"}
 INSIGHT_KEYWORDS = {"insight", "insights", "analysis", "analyze", "analiză", "analiza"}
@@ -53,6 +67,9 @@ class RuleBasedChatService:
         message = payload.message.strip()
         normalized = message.lower()
         language = self._detect_language(normalized)
+
+        if normalized.strip(" .!") in UNDO_COMMANDS:
+            return self._undo_last_expense(language)
 
         if self._asks_for_insights(normalized):
             date_from, date_to = self._extract_date_range(normalized)
@@ -81,17 +98,19 @@ class RuleBasedChatService:
 
         parse_result = await self.expense_parser.parse(message)
         if parse_result.error is None:
-            expense = await self.expense_service.create_expense_from_raw_text(
+            # Reuse the result above instead of parsing (and calling the LLM) twice.
+            expense = self.expense_service.create_expense_from_parse_result(
+                parse_result,
                 raw_text=message,
                 source=ExpenseSource.CHAT,
-                parser=self.expense_parser,
             )
+            details = self._expense_details(expense)
             return ChatResponse(
                 action="expense_created",
                 message=self._localized(
                     language,
-                    en="I saved that expense.",
-                    ro="Am salvat această cheltuială.",
+                    en=f"Saved: {details}. Reply 'undo' to remove it.",
+                    ro=f"Am salvat: {details}. Scrie 'anulează' ca să o ștergi.",
                 ),
                 language=language,
                 data={"expense": ExpenseRead.model_validate(expense).model_dump(mode="json")},
@@ -113,6 +132,38 @@ class RuleBasedChatService:
             language=language,
             data=None,
         )
+
+    def _undo_last_expense(self, language: Language) -> ChatResponse:
+        expense = self.expense_service.delete_latest_expense(source=ExpenseSource.CHAT)
+        if expense is None:
+            return ChatResponse(
+                action="nothing_to_undo",
+                message=self._localized(
+                    language,
+                    en="There is no chat expense to undo.",
+                    ro="Nu există nicio cheltuială de anulat.",
+                ),
+                language=language,
+                data=None,
+            )
+        details = self._expense_details(expense)
+        return ChatResponse(
+            action="expense_deleted",
+            message=self._localized(
+                language,
+                en=f"Removed: {details}.",
+                ro=f"Am șters: {details}.",
+            ),
+            language=language,
+            data={"expense": ExpenseRead.model_validate(expense).model_dump(mode="json")},
+        )
+
+    def _expense_details(self, expense: Expense) -> str:
+        parts = [f"{expense.amount:.2f} {expense.currency}", str(expense.category)]
+        if expense.merchant:
+            parts.append(expense.merchant)
+        parts.append(expense.date.isoformat())
+        return " · ".join(parts)
 
     def _asks_for_summary(self, text: str) -> bool:
         words = set(re.findall(r"\w+", text))

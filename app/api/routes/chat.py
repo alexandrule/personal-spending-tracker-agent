@@ -1,6 +1,7 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.api.deps import get_chat_service, get_extraction_service
+from app.llm.base import ExpenseExtractionError
 from app.schemas.chat import ChatExpenseRequest, ChatExpenseResponse, ChatRequest, ChatResponse
 from app.services.chat_service import RuleBasedChatService
 from app.services.extraction_service import ExtractionService
@@ -25,4 +26,7 @@ async def create_expense_from_chat(
     payload: ChatExpenseRequest,
     service: ExtractionService = Depends(get_extraction_service),
 ) -> ChatExpenseResponse:
-    return await service.create_expense_from_text(payload)
+    try:
+        return await service.create_expense_from_text(payload)
+    except ExpenseExtractionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

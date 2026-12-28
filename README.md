@@ -127,10 +127,14 @@ Then `.kamal/secrets` can read secrets directly from 1Password:
 KAMAL_REGISTRY_PASSWORD=$(op read "op://Private/Docker Hub/token")
 POSTGRES_PASSWORD=$(op read "op://Private/Spending Tracker/Postgres password")
 DATABASE_URL=$(op read "op://Private/Spending Tracker/Database URL")
+API_KEY=$(op read "op://Private/Spending Tracker/API key")
 OPENROUTER_API_KEY=$(op read "op://Private/OpenRouter/API key")
 TELEGRAM_BOT_TOKEN=$(op read "op://Private/Telegram Spending Bot/token")
 TELEGRAM_WEBHOOK_SECRET=$(op read "op://Private/Telegram Spending Bot/webhook secret")
+TELEGRAM_ALLOWED_CHAT_IDS=$(op read "op://Private/Telegram Spending Bot/chat id")
 ```
+
+With `APP_ENV=production` the app refuses to start unless `API_KEY` is set, and, when a Telegram bot token is configured, unless `TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_ALLOWED_CHAT_IDS` are set too. See [Authentication](#authentication).
 
 Adjust the vault, item, and field names to match your 1Password setup. Kamal evaluates these commands when it needs the secrets, and only the secret names are referenced from `config/deploy.yml`.
 
@@ -174,6 +178,21 @@ kamal accessory exec postgres 'pg_dump -U spending_user spending_tracker' > back
 
 Back up PostgreSQL before major changes. The accessory keeps data in a persistent `postgres-data` directory on the VPS, but that is not a substitute for off-server backups.
 
+## Authentication
+
+Every route except `/health` and `/telegram/webhook` requires the API key when `API_KEY` is set. Send it as a bearer token or as an `X-API-Key` header:
+
+```bash
+curl -H "Authorization: Bearer $API_KEY" "https://api.yourdomain.com/expenses"
+```
+
+Generate a key with `openssl rand -hex 32`. Leaving `API_KEY` empty keeps the API open, which is only allowed outside production.
+
+The Telegram webhook is protected separately:
+
+- `TELEGRAM_WEBHOOK_SECRET` must match the secret token Telegram sends with each update.
+- `TELEGRAM_ALLOWED_CHAT_IDS` is a comma-separated list of chat ids that may use the bot. Messages from any other chat are ignored without a reply. To find your chat id, message the bot once and look for `Ignored Telegram message from non-allowed chat <id>` in `kamal app logs`, or ask a bot such as `@userinfobot`.
+
 ## Privacy and Local Deployment
 
 This project is designed for private, local-first spending data. Do not commit `.env`, API keys, database passwords, exported bank data, or production connection strings. The committed `.env.example` uses placeholders only; copy it to `.env` and fill in local values on your machine.
@@ -186,13 +205,15 @@ Recommended local deployment:
 - Leave `RATE_LIMIT_ENABLED=false` for local development, or enable it with `RATE_LIMIT_PER_MINUTE` when exposing the API on a network.
 - Set `TELEGRAM_BOT_TOKEN` only in `.env` or your deployment secret store.
 - Set `TELEGRAM_WEBHOOK_SECRET` and configure the same secret when registering the Telegram webhook.
+- Set `TELEGRAM_ALLOWED_CHAT_IDS` to your own chat id so nobody else can use the bot.
+- Set `API_KEY` whenever the API is reachable from outside your machine.
 - Run migrations with `python -m alembic upgrade head`.
 
 The API validates request bodies and query parameters with Pydantic and FastAPI. Database exceptions are converted to generic API responses so connection strings, SQL details, and credentials are not returned to clients.
 
 ## Main Flow
 
-`POST /chat` accepts natural-language messages, routes them to expense capture, summaries, insights, or a helpful fallback. The routing is deterministic today and isolated so an LLM router can replace it later.
+`POST /chat` accepts natural-language messages, routes them to expense capture, summaries, insights, or a helpful fallback. When an expense is saved the reply states the amount, currency, category, merchant, and date, and sending `undo` (or `anulează`) removes the most recent expense saved through chat. The routing is deterministic today and isolated so an LLM router can replace it later.
 
 `POST /expenses/parse` parses natural-language spending text without saving it.
 
@@ -274,6 +295,7 @@ Create a bot with BotFather, then set local secrets in `.env`:
 ```bash
 TELEGRAM_BOT_TOKEN=<telegram_bot_token>
 TELEGRAM_WEBHOOK_SECRET=<telegram_webhook_secret>
+TELEGRAM_ALLOWED_CHAT_IDS=<your_telegram_chat_id>
 PUBLIC_BASE_URL=https://your-public-api-url
 ```
 
@@ -314,7 +336,7 @@ python scripts/set_telegram_webhook.py
 
 The API ignores non-text Telegram updates for now. Text messages are routed through the same chat service as `POST /chat`, and the bot replies with the chat service response via Telegram `sendMessage`. The bot token is read from the environment and is never included in application responses.
 
-Telegram webhook updates are processed idempotently by `update_id`. If Telegram retries the same update, the API returns success but skips the duplicate so the same message does not create another expense.
+Telegram webhook updates are processed idempotently by `update_id`. If Telegram retries the same update, the API returns success but skips the duplicate so the same message does not create another expense. If handling a message fails before anything is saved, the update is released so Telegram's retry is processed instead of being dropped.
 
 After pulling changes that add database tables, apply migrations before using the bot:
 
@@ -327,4 +349,3 @@ docker compose run --rm api python -m alembic upgrade head
 - Add voice input with local or configurable transcription.
 - Add bank/card import workflows with duplicate detection.
 - Replace the deterministic parser/router with an LLM-backed parser behind the existing interfaces.
-- Add authentication if the API is exposed beyond a trusted local network.

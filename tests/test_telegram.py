@@ -2,12 +2,24 @@ from collections.abc import Generator
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
-from app.api.deps import get_chat_service, get_telegram_message_sender, get_telegram_webhook_secret
+from app.api.deps import (
+    get_chat_service,
+    get_telegram_allowed_chat_ids,
+    get_telegram_message_sender,
+    get_telegram_webhook_secret,
+)
 from app.domain.language import Language
 from app.main import app
+from app.repositories.telegram_update_repository import TelegramUpdateRepository
 from app.schemas.chat import ChatRequest, ChatResponse
-from app.services.telegram_service import TelegramSendError, extract_message, send_message
+from app.services.telegram_service import (
+    TelegramSendError,
+    TelegramWebhookService,
+    extract_message,
+    send_message,
+)
 
 
 class FakeChatService:
@@ -236,3 +248,95 @@ async def test_send_message_raises_safe_error_for_telegram_api_error(
         await send_message(chat_id=12345, text="hello")
 
     assert "secret-token" not in str(exc.value)
+
+
+def test_telegram_webhook_ignores_chats_outside_allowlist(
+    client: TestClient,
+    telegram_fakes: tuple[FakeChatService, FakeTelegramClient],
+) -> None:
+    chat_service, telegram_client = telegram_fakes
+    app.dependency_overrides[get_telegram_allowed_chat_ids] = lambda: [999]
+    try:
+        response = client.post(
+            "/telegram/webhook",
+            json=telegram_update("Am cheltuit 25 lei pe taxi"),
+            headers={"X-Telegram-Bot-Api-Secret-Token": "secret"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_telegram_allowed_chat_ids, None)
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "ignored": True, "action": None}
+    assert chat_service.messages == []
+    assert telegram_client.sent_messages == []
+
+
+def test_telegram_webhook_handles_chats_inside_allowlist(
+    client: TestClient,
+    telegram_fakes: tuple[FakeChatService, FakeTelegramClient],
+) -> None:
+    chat_service, _ = telegram_fakes
+    app.dependency_overrides[get_telegram_allowed_chat_ids] = lambda: [12345]
+    try:
+        response = client.post(
+            "/telegram/webhook",
+            json=telegram_update("Am cheltuit 25 lei pe taxi"),
+            headers={"X-Telegram-Bot-Api-Secret-Token": "secret"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_telegram_allowed_chat_ids, None)
+
+    assert response.json()["action"] == "expense_created"
+    assert chat_service.messages == ["Am cheltuit 25 lei pe taxi"]
+
+
+@pytest.mark.asyncio
+async def test_failed_update_is_released_so_telegram_retry_is_processed(db_session: Session) -> None:
+    class FailingChatService:
+        async def handle(self, payload: ChatRequest) -> ChatResponse:
+            raise RuntimeError("LLM is down")
+
+    working_chat = FakeChatService()
+    telegram_client = FakeTelegramClient()
+    repository = TelegramUpdateRepository(db_session)
+    update = telegram_update("Am cheltuit 25 lei pe taxi")
+
+    failing_service = TelegramWebhookService(
+        chat_router=FailingChatService(),
+        update_repository=repository,
+        message_sender=telegram_client.send_message,
+    )
+    with pytest.raises(RuntimeError):
+        await failing_service.handle_update(update)
+
+    retry_service = TelegramWebhookService(
+        chat_router=working_chat,
+        update_repository=repository,
+        message_sender=telegram_client.send_message,
+    )
+    response = await retry_service.handle_update(update)
+
+    assert response.ignored is False
+    assert working_chat.messages == ["Am cheltuit 25 lei pe taxi"]
+    assert len(telegram_client.sent_messages) == 1
+
+
+@pytest.mark.asyncio
+async def test_reply_failure_keeps_claim_so_retry_does_not_duplicate(db_session: Session) -> None:
+    async def failing_sender(chat_id: int | str, text: str) -> None:
+        raise TelegramSendError("Telegram sendMessage request failed")
+
+    chat_service = FakeChatService()
+    service = TelegramWebhookService(
+        chat_router=chat_service,
+        update_repository=TelegramUpdateRepository(db_session),
+        message_sender=failing_sender,
+    )
+    update = telegram_update("Am cheltuit 25 lei pe taxi")
+
+    first = await service.handle_update(update)
+    second = await service.handle_update(update)
+
+    assert first.action == "expense_created"
+    assert second.ignored is True
+    assert chat_service.messages == ["Am cheltuit 25 lei pe taxi"]

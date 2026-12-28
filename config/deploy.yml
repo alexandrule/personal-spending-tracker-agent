@@ -40,10 +40,12 @@ env:
     RATE_LIMIT_ENABLED: "true"
     RATE_LIMIT_PER_MINUTE: "60"
   secret:
+    - API_KEY
     - DATABASE_URL
     - OPENROUTER_API_KEY
     - TELEGRAM_BOT_TOKEN
     - TELEGRAM_WEBHOOK_SECRET
+    - TELEGRAM_ALLOWED_CHAT_IDS
 
 accessories:
   postgres:

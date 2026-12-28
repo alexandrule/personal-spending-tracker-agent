@@ -161,3 +161,107 @@ def test_parser_returns_error_for_romanian_non_spending_input() -> None:
     assert result.amount is None
     assert result.currency is None
     assert result.category is None
+
+
+@pytest.mark.parametrize(
+    ("raw_text", "expected_amount", "expected_currency"),
+    [
+        ("Am cumparat 2 cafele cu 30 lei", Decimal("30.00"), "RON"),
+        ("bought 3 beers for 12 eur", Decimal("12.00"), "EUR"),
+        ("paid 1,250.50 eur rent", Decimal("1250.50"), "EUR"),
+        ("am platit 1.250,50 lei chirie", Decimal("1250.50"), "RON"),
+        ("05.05.2026 taxi 25 lei", Decimal("25.00"), "RON"),
+        ("taxi 2026-05-05 25 lei", Decimal("25.00"), "RON"),
+        ("taxi 25lei", Decimal("25.00"), "RON"),
+        ("coffee $10", Decimal("10.00"), "USD"),
+        ("coffee 10€", Decimal("10.00"), "EUR"),
+        ("cafea 7,5 euro", Decimal("7.50"), "EUR"),
+        ("3 beri la bar 120 mdl", Decimal("120.00"), "MDL"),
+    ],
+)
+def test_parser_picks_the_amount_next_to_the_currency(
+    raw_text: str,
+    expected_amount: Decimal,
+    expected_currency: str,
+) -> None:
+    parser = DeterministicExpenseParser()
+
+    result = parser.parse(raw_text, current_date=date(2026, 5, 5))
+
+    assert result.error is None
+    assert result.amount == expected_amount
+    assert result.currency == expected_currency
+
+
+def test_parser_reads_date_without_treating_it_as_amount() -> None:
+    parser = DeterministicExpenseParser()
+
+    result = parser.parse("03.05.2026 taxi 25 lei", current_date=date(2026, 5, 5))
+
+    assert result.amount == Decimal("25.00")
+    assert result.date == date(2026, 5, 3)
+
+
+def test_parser_does_not_include_amount_in_merchant() -> None:
+    parser = DeterministicExpenseParser()
+
+    result = parser.parse("3 beri la bar 120 mdl", current_date=date(2026, 5, 5))
+
+    assert result.merchant == "bar"
+
+
+def test_parser_lowers_confidence_when_amount_is_ambiguous() -> None:
+    parser = DeterministicExpenseParser()
+
+    result = parser.parse("bought 2 tickets 15 cinema", current_date=date(2026, 5, 5))
+
+    assert result.error is None
+    assert result.confidence == Decimal("0.500")
+
+
+@pytest.mark.parametrize("raw_text", ["0 lei taxi", "taxi 99999999999999 lei"])
+def test_parser_rejects_amounts_that_cannot_be_stored(raw_text: str) -> None:
+    parser = DeterministicExpenseParser()
+
+    result = parser.parse(raw_text, current_date=date(2026, 5, 5))
+
+    assert result.error == "No spending input provided"
+
+
+@pytest.mark.asyncio
+async def test_hybrid_parser_rejects_incomplete_llm_output() -> None:
+    from app.services.expense_parser import HybridExpenseParser
+
+    class IncompleteLLM:
+        async def chat(self, messages: list[dict], temperature: float = 0) -> str:
+            return ""
+
+        async def parse_expense(self, raw_text: str, current_date: date) -> dict:
+            return {"amount": 5}
+
+    parser = HybridExpenseParser(DeterministicExpenseParser(), llm_client=IncompleteLLM())
+
+    result = await parser.parse("ceva 5", current_date=date(2026, 5, 5))
+
+    assert result.error is not None
+    assert result.amount is None
+
+
+@pytest.mark.asyncio
+async def test_hybrid_parser_fills_safe_defaults_in_llm_output() -> None:
+    from app.services.expense_parser import HybridExpenseParser
+
+    class PartialLLM:
+        async def chat(self, messages: list[dict], temperature: float = 0) -> str:
+            return ""
+
+        async def parse_expense(self, raw_text: str, current_date: date) -> dict:
+            return {"amount": 5, "category": "food", "date": "2026-05-05"}
+
+    parser = HybridExpenseParser(DeterministicExpenseParser(), llm_client=PartialLLM())
+
+    result = await parser.parse("ceva 5", current_date=date(2026, 5, 5))
+
+    assert result.error is None
+    assert result.currency == "EUR"
+    assert result.description == "ceva 5"

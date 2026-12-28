@@ -1,4 +1,5 @@
-from collections.abc import Awaitable, Callable
+import logging
+from collections.abc import Awaitable, Callable, Collection
 
 import httpx
 
@@ -9,6 +10,8 @@ from app.schemas.telegram import TelegramMessage, TelegramWebhookResponse
 from app.services.chat_service import ChatRouter
 
 MAX_TELEGRAM_MESSAGE_LENGTH = 1000
+
+logger = logging.getLogger(__name__)
 
 
 class TelegramSendError(RuntimeError):
@@ -63,14 +66,22 @@ class TelegramWebhookService:
         chat_router: ChatRouter,
         update_repository: TelegramUpdateRepository,
         message_sender: Callable[[int | str, str], Awaitable[None]] = send_message,
+        allowed_chat_ids: Collection[int] = (),
     ) -> None:
         self.chat_router = chat_router
         self.update_repository = update_repository
         self.message_sender = message_sender
+        self.allowed_chat_ids = frozenset(allowed_chat_ids)
 
     async def handle_update(self, update: dict) -> TelegramWebhookResponse:
         message = extract_message(update)
         if message is None:
+            return TelegramWebhookResponse(ignored=True)
+
+        if self.allowed_chat_ids and message.chat.id not in self.allowed_chat_ids:
+            # Logged (without message text) so the owner can find their own
+            # chat id when setting up TELEGRAM_ALLOWED_CHAT_IDS.
+            logger.warning("Ignored Telegram message from non-allowed chat %s", message.chat.id)
             return TelegramWebhookResponse(ignored=True)
 
         update_id = update.get("update_id")
@@ -84,9 +95,20 @@ class TelegramWebhookService:
         if not claimed:
             return TelegramWebhookResponse(ignored=True)
 
-        chat_response = await self.chat_router.handle(ChatRequest(message=message.text or ""))
-        await self.message_sender(
-            message.chat.id,
-            text=chat_response.message,
-        )
+        try:
+            chat_response = await self.chat_router.handle(ChatRequest(message=message.text or ""))
+        except Exception:
+            # Nothing was saved for this update, so release the claim and let
+            # the error surface: Telegram retries and the retry is processed.
+            logger.exception("Failed to handle Telegram update %s; releasing claim", update_id)
+            self.update_repository.release(update_id)
+            raise
+
+        try:
+            await self.message_sender(message.chat.id, text=chat_response.message)
+        except TelegramSendError:
+            # The message was already handled (an expense may be saved), so a
+            # retry would duplicate it. Keep the claim and report success.
+            logger.exception("Handled Telegram update %s but failed to send the reply", update_id)
+
         return TelegramWebhookResponse(action=chat_response.action)
