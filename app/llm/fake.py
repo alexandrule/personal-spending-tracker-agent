@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from app.domain.categories import ExpenseCategory
 from app.domain.language import Language
-from app.llm.base import ExpenseExtraction
+from app.llm.base import ExpenseExtraction, ExpenseExtractionError
 from app.services.expense_parser import DeterministicExpenseParser
 
 ROMANIAN_MARKERS = {"am", "cheltuit", "lei", "mancare", "mâncare", "pranz", "prânz", "cina", "sanatate"}
@@ -24,10 +24,13 @@ class FakeExpenseExtractor:
     ) -> ExpenseExtraction:
         normalized = text.lower()
         result = self.parser.parse(text)
+        if result.error is not None or result.amount is None:
+            # Never invent an amount: a failed parse must not become a saved expense.
+            raise ExpenseExtractionError(result.error or "No spending input provided")
         language = language_hint or self._detect_language(normalized)
 
         return ExpenseExtraction(
-            amount=result.amount or Decimal("0.01"),
+            amount=result.amount,
             currency=result.currency or "EUR",
             category=result.category or ExpenseCategory.OTHER,
             description=result.description or text.strip(),
@@ -35,7 +38,7 @@ class FakeExpenseExtractor:
             date=result.date or date.today(),
             language=language,
             confidence=result.confidence or Decimal("0.000"),
-            needs_confirmation=result.error is not None or result.category == ExpenseCategory.OTHER,
+            needs_confirmation=result.category == ExpenseCategory.OTHER,
         )
 
     def _detect_language(self, text: str) -> Language:

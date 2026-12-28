@@ -1,3 +1,4 @@
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,3 +22,9 @@ class TelegramUpdateRepository:
             self.db.rollback()
             return False
         return True
+
+    def release(self, update_id: int) -> None:
+        """Forget a claimed update so a Telegram retry is processed again."""
+        self.db.rollback()
+        self.db.execute(delete(TelegramUpdate).where(TelegramUpdate.update_id == update_id))
+        self.db.commit()

@@ -12,7 +12,8 @@ def test_chat_saves_romanian_expense(client: TestClient) -> None:
     body = response.json()
     assert body["action"] == "expense_created"
     assert body["language"] == "ro"
-    assert body["message"] == "Am salvat această cheltuială."
+    assert body["message"].startswith("Am salvat: 25.00 RON · transport · ")
+    assert "anulează" in body["message"]
     assert body["data"]["expense"]["amount"] == "25.00"
     assert body["data"]["expense"]["currency"] == "RON"
     assert body["data"]["expense"]["category"] == "transport"
@@ -98,3 +99,70 @@ def test_chat_returns_helpful_romanian_fallback(client: TestClient) -> None:
     assert body["language"] == "ro"
     assert "Pot salva cheltuieli" in body["message"]
     assert body["data"] is None
+
+
+def test_chat_reply_echoes_saved_expense_details(client: TestClient) -> None:
+    response = client.post("/chat", json={"message": "Spent 12.30 USD at Starbucks for coffee 2026-05-05"})
+
+    assert response.status_code == 200
+    assert response.json()["message"] == (
+        "Saved: 12.30 USD · food · Starbucks · 2026-05-05. Reply 'undo' to remove it."
+    )
+
+
+def test_chat_undo_removes_latest_chat_expense(client: TestClient) -> None:
+    client.post("/chat", json={"message": "Spent 10 EUR on coffee 2026-05-05"})
+
+    response = client.post("/chat", json={"message": "undo"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "expense_deleted"
+    assert body["message"] == "Removed: 10.00 EUR · food · 2026-05-05."
+    assert client.get("/expenses").json()["total"] == 0
+
+
+def test_chat_undo_in_romanian_with_nothing_to_undo(client: TestClient) -> None:
+    response = client.post("/chat", json={"message": "anulează"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["action"] == "nothing_to_undo"
+    assert body["language"] == "ro"
+    assert body["message"] == "Nu există nicio cheltuială de anulat."
+
+
+def test_chat_undo_does_not_touch_non_chat_expenses(
+    client: TestClient,
+    add_expense: AddExpense,
+) -> None:
+    add_expense("10.00", "food", date(2026, 5, 1))
+
+    response = client.post("/chat", json={"message": "undo"})
+
+    assert response.json()["action"] == "nothing_to_undo"
+    assert client.get("/expenses").json()["total"] == 1
+
+
+def test_chat_parses_each_message_once(client: TestClient) -> None:
+    from app.api.deps import get_expense_parser
+    from app.main import app
+    from app.services.expense_parser import DeterministicExpenseParser
+
+    class CountingParser:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def parse(self, text: str, current_date: date | None = None):
+            self.calls += 1
+            return DeterministicExpenseParser().parse(text, current_date=current_date)
+
+    parser = CountingParser()
+    app.dependency_overrides[get_expense_parser] = lambda: parser
+    try:
+        response = client.post("/chat", json={"message": "Spent 10 EUR on coffee"})
+    finally:
+        app.dependency_overrides.pop(get_expense_parser, None)
+
+    assert response.json()["action"] == "expense_created"
+    assert parser.calls == 1

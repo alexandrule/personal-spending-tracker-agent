@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -19,17 +20,37 @@ class AsyncExpenseParser(Protocol):
         """Parse raw expense text into a validated result."""
 
 
-LOW_CONFIDENCE_THRESHOLD = Decimal("0.600")
+logger = logging.getLogger(__name__)
 
-CURRENCY_ALIASES = {
+LOW_CONFIDENCE_THRESHOLD = Decimal("0.600")
+MAX_AMOUNT = Decimal("9999999999.99")
+
+CURRENCY_WORDS = {
     "mdl": "MDL",
     "ron": "RON",
     "lei": "RON",
+    "leu": "RON",
     "eur": "EUR",
     "euro": "EUR",
+    "euros": "EUR",
     "usd": "USD",
-    "$": "USD",
+    "dollar": "USD",
+    "dollars": "USD",
+    "dolari": "USD",
 }
+CURRENCY_SYMBOLS = {"$": "USD", "€": "EUR"}
+
+_CURRENCY_WORD_PATTERN = "|".join(sorted(CURRENCY_WORDS, key=len, reverse=True))
+_NUMBER_PATTERN = r"\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?"
+# A number, optionally with a currency symbol in front ("$10") or a currency
+# symbol/word right after it ("10€", "25lei", "30 lei").
+AMOUNT_PATTERN = re.compile(
+    rf"(?:(?P<prefix>[$€])\s?)?(?<![\w.,])(?P<number>{_NUMBER_PATTERN})(?![.,]?\d)"
+    rf"(?:\s?(?P<suffix>(?:{_CURRENCY_WORD_PATTERN})(?!\w)|[$€]))?"
+)
+THOUSANDS_PATTERN = re.compile(r"(\d{1,3}(?:[.,]\d{3})+)(?:[.,](\d{1,2}))?")
+DATE_PATTERN = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{4}\b")
+STANDALONE_CURRENCY_PATTERN = re.compile(rf"(?<!\w)(?:{_CURRENCY_WORD_PATTERN})(?!\w)|[$€]")
 
 SPENDING_MARKERS = {
     "spent",
@@ -137,7 +158,7 @@ class DeterministicExpenseParser:
         normalized = cleaned_text.lower()
         effective_date = current_date or date.today()
 
-        amount = self._extract_amount(normalized)
+        amount, amount_currency, ambiguous = self._extract_amount(normalized)
         category = self._extract_category(normalized)
         has_spending_signal = self._has_spending_signal(normalized, category)
         if amount is None or not has_spending_signal:
@@ -145,25 +166,63 @@ class DeterministicExpenseParser:
 
         return ExpenseParseResult(
             amount=amount,
-            currency=self._extract_currency(normalized),
+            currency=amount_currency or self._extract_currency(normalized),
             category=category,
             merchant=self._extract_merchant(cleaned_text),
             date=self._extract_date(normalized, effective_date),
             description=cleaned_text,
-            confidence=self._confidence(category),
+            confidence=self._confidence(category, ambiguous),
         )
 
-    def _extract_amount(self, text: str) -> Decimal | None:
-        match = re.search(r"(?<!\w)(\d+(?:[.,]\d{1,2})?)(?!\w)", text)
-        if match is None:
+    def _extract_amount(self, text: str) -> tuple[Decimal | None, str | None, bool]:
+        """Return (amount, currency next to the amount, whether the choice was ambiguous).
+
+        Dates are removed first so "05.05.2026" is not read as 5.05. A number
+        written next to a currency wins over other numbers in the text
+        ("2 cafele cu 30 lei" is 30, not 2).
+        """
+        without_dates = DATE_PATTERN.sub(" ", text)
+        with_currency: list[tuple[Decimal, str]] = []
+        plain: list[Decimal] = []
+        for match in AMOUNT_PATTERN.finditer(without_dates):
+            amount = self._to_decimal(match.group("number"))
+            if amount is None:
+                continue
+            token = match.group("suffix") or match.group("prefix")
+            if token is not None:
+                currency = CURRENCY_SYMBOLS.get(token) or CURRENCY_WORDS[token]
+                with_currency.append((amount, currency))
+                continue
+            next_char = without_dates[match.end() : match.end() + 1]
+            if next_char and (next_char.isalnum() or next_char == "_"):
+                continue  # part of a token such as "2x" or "500g"
+            plain.append(amount)
+
+        if with_currency:
+            amount, currency = with_currency[0]
+            return amount, currency, len(with_currency) > 1
+        if plain:
+            return plain[0], None, len(plain) > 1
+        return None, None, False
+
+    def _to_decimal(self, raw_number: str) -> Decimal | None:
+        thousands = THOUSANDS_PATTERN.fullmatch(raw_number)
+        if thousands is not None:
+            whole = re.sub(r"[.,]", "", thousands.group(1))
+            normalized = f"{whole}.{thousands.group(2) or '0'}"
+        else:
+            normalized = raw_number.replace(",", ".")
+        amount = Decimal(normalized).quantize(Decimal("0.01"))
+        if amount <= 0 or amount > MAX_AMOUNT:
             return None
-        return Decimal(match.group(1).replace(",", ".")).quantize(Decimal("0.01"))
+        return amount
 
     def _extract_currency(self, text: str) -> str:
-        for token, currency in CURRENCY_ALIASES.items():
-            if re.search(rf"(^|\s){re.escape(token)}($|\s)", text):
-                return currency
-        return self.default_currency
+        match = STANDALONE_CURRENCY_PATTERN.search(text)
+        if match is None:
+            return self.default_currency
+        token = match.group(0)
+        return CURRENCY_SYMBOLS.get(token) or CURRENCY_WORDS[token]
 
     def _extract_category(self, text: str) -> ExpenseCategory:
         words = set(re.findall(r"\w+", text))
@@ -203,7 +262,7 @@ class DeterministicExpenseParser:
 
     def _clean_merchant(self, value: str) -> str:
         return re.split(
-            r"\b(?:today|yesterday|azi|ieri|on|pe|cu|for|pentru|\d{4}-\d{2}-\d{2})\b",
+            r"\b(?:today|yesterday|azi|ieri|on|pe|cu|for|pentru|\d{4}-\d{2}-\d{2}|\d+)\b",
             value,
             maxsplit=1,
             flags=re.IGNORECASE,
@@ -227,11 +286,16 @@ class DeterministicExpenseParser:
     def _has_spending_signal(self, text: str, category: ExpenseCategory) -> bool:
         words = set(re.findall(r"\w+", text))
         has_marker = bool(words & SPENDING_MARKERS)
-        has_currency = any(re.search(rf"(^|\s){re.escape(token)}($|\s)", text) for token in CURRENCY_ALIASES)
+        has_currency = (
+            STANDALONE_CURRENCY_PATTERN.search(text) is not None
+            or any(match.group("suffix") for match in AMOUNT_PATTERN.finditer(text))
+        )
         has_category = category != ExpenseCategory.OTHER
         return has_marker or has_currency or has_category
 
-    def _confidence(self, category: ExpenseCategory) -> Decimal:
+    def _confidence(self, category: ExpenseCategory, ambiguous_amount: bool = False) -> Decimal:
+        if ambiguous_amount:
+            return Decimal("0.500")
         if category == ExpenseCategory.OTHER:
             return Decimal("0.550")
         return Decimal("0.800")
@@ -254,11 +318,26 @@ class HybridExpenseParser:
 
         try:
             llm_data = await self.llm_client.parse_expense(raw_text=text, current_date=effective_date)
-            return ExpenseParseResult.model_validate(llm_data)
+            llm_result = ExpenseParseResult.model_validate(llm_data)
+            if llm_result.error is None:
+                llm_result = self._complete(llm_result, text)
+            return llm_result
         except Exception:
+            logger.warning("LLM expense parsing failed; using deterministic result", exc_info=True)
             if deterministic_result.error is not None:
                 return deterministic_result
             return ExpenseParseResult(error="Expense parser temporarily unavailable")
+
+    def _complete(self, result: ExpenseParseResult, text: str) -> ExpenseParseResult:
+        """Reject LLM output that cannot be saved; fill the fields that have safe defaults."""
+        if result.amount is None or result.category is None or result.date is None:
+            raise ValueError("LLM returned an incomplete expense")
+        return result.model_copy(
+            update={
+                "currency": result.currency or settings.default_currency,
+                "description": result.description or text.strip(),
+            }
+        )
 
     def _is_good_enough(self, result: ExpenseParseResult) -> bool:
         if result.error is not None:

@@ -20,6 +20,10 @@ class ExpenseExtraction:
     needs_confirmation: bool
 
 
+class ExpenseExtractionError(ValueError):
+    """Raised when text does not contain an expense that can be saved."""
+
+
 class ExpenseExtractor(Protocol):
     name: str
 

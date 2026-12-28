@@ -82,6 +82,10 @@ def get_telegram_webhook_secret() -> str | None:
     return settings.telegram_webhook_secret
 
 
+def get_telegram_allowed_chat_ids() -> list[int]:
+    return settings.telegram_allowed_chat_ids
+
+
 def get_telegram_message_sender() -> Callable[[int | str, str], Awaitable[None]]:
     return send_message
 
@@ -96,11 +100,13 @@ def get_telegram_service(
     message_sender: Callable[[int | str, str], Awaitable[None]] = Depends(
         get_telegram_message_sender
     ),
+    allowed_chat_ids: list[int] = Depends(get_telegram_allowed_chat_ids),
 ) -> TelegramWebhookService:
     return TelegramWebhookService(
         chat_router=chat_service,
         update_repository=update_repository,
         message_sender=message_sender,
+        allowed_chat_ids=allowed_chat_ids,
     )
 
 

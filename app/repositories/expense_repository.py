@@ -49,6 +49,13 @@ class ExpenseRepository:
     def get(self, expense_id: UUID) -> Expense | None:
         return self.db.get(Expense, expense_id)
 
+    def latest(self, source: ExpenseSource | None = None) -> Expense | None:
+        statement = select(Expense)
+        if source is not None:
+            statement = statement.where(Expense.source == source.value)
+        statement = statement.order_by(Expense.created_at.desc()).limit(1)
+        return self.db.scalars(statement).first()
+
     def add(self, expense: Expense) -> Expense:
         self.db.add(expense)
         self.db.commit()

@@ -73,6 +73,14 @@ class ExpenseService:
             parser=parser,
             current_date=current_date,
         )
+        return self.create_expense_from_parse_result(result, raw_text=raw_text, source=source)
+
+    def create_expense_from_parse_result(
+        self,
+        result: ExpenseParseResult,
+        raw_text: str,
+        source: ExpenseSource,
+    ) -> Expense:
         if result.error is not None:
             raise ValueError(result.error)
 
@@ -97,6 +105,14 @@ class ExpenseService:
         for key, value in payload.model_dump(exclude_unset=True, mode="python").items():
             setattr(expense, key, value)
         return self.repository.commit(expense)
+
+    def delete_latest_expense(self, source: ExpenseSource | None = None) -> Expense | None:
+        """Delete and return the most recently created expense, if any."""
+        expense = self.repository.latest(source=source)
+        if expense is None:
+            return None
+        self.repository.delete(expense)
+        return expense
 
     def delete_expense(self, expense_id: UUID) -> bool:
         expense = self.repository.get(expense_id)

@@ -42,3 +42,11 @@ def test_chat_expense_defaults_currency_to_eur(client: TestClient) -> None:
     body = response.json()
     assert body["expense"]["amount"] == "7.00"
     assert body["expense"]["currency"] == "EUR"
+
+
+def test_chat_expense_rejects_text_without_an_expense(client: TestClient) -> None:
+    response = client.post("/chat/expenses", json={"text": "hello, how are you?"})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "No spending input provided"}
+    assert client.get("/expenses").json()["total"] == 0

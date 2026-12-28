@@ -1,7 +1,8 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import budgets, chat, expenses, health, insights, summary, telegram
+from app.api.security import require_api_key
 from app.core.exception_handlers import register_exception_handlers
 from app.core.config import settings
 from app.core.middleware import InMemoryRateLimitMiddleware
@@ -24,11 +25,14 @@ def create_app() -> FastAPI:
         )
     register_exception_handlers(app)
     app.include_router(health.router)
-    app.include_router(chat.router)
-    app.include_router(expenses.router)
-    app.include_router(budgets.router)
-    app.include_router(summary.router)
-    app.include_router(insights.router)
+    # /health stays open for the proxy healthcheck; the Telegram webhook is
+    # authenticated by its own secret token and chat allowlist.
+    protected = [Depends(require_api_key)]
+    app.include_router(chat.router, dependencies=protected)
+    app.include_router(expenses.router, dependencies=protected)
+    app.include_router(budgets.router, dependencies=protected)
+    app.include_router(summary.router, dependencies=protected)
+    app.include_router(insights.router, dependencies=protected)
     app.include_router(telegram.router)
     return app
 
