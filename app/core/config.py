@@ -24,6 +24,16 @@ class Settings(BaseSettings):
     cors_origins: Annotated[list[str], NoDecode] = Field(default_factory=list)
     rate_limit_enabled: bool = False
     rate_limit_per_minute: int = Field(default=60, ge=1)
+    # Public bookkeeping bot for freelancers (PFA): a separate Telegram bot with its own
+    # token, webhook secret, route and tables. Disabled while the token is unset.
+    pfa_telegram_bot_token: str | None = None
+    pfa_telegram_webhook_secret: str | None = None
+    pfa_storage_dir: str = "./data/pfa"
+    pfa_max_file_mb: int = Field(default=10, ge=1, le=20)
+    pfa_trial_days: int = Field(default=14, ge=0)
+    pfa_price_stars: int = Field(default=600, ge=1)
+    pfa_payment_link_url: str | None = None
+    pfa_rate_limit_per_minute: int = Field(default=30, ge=1)
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
@@ -53,6 +63,9 @@ class Settings(BaseSettings):
         "openrouter_api_key",
         "telegram_bot_token",
         "telegram_webhook_secret",
+        "pfa_telegram_bot_token",
+        "pfa_telegram_webhook_secret",
+        "pfa_payment_link_url",
         mode="before",
     )
     @classmethod
@@ -78,6 +91,8 @@ class Settings(BaseSettings):
                 missing.append("TELEGRAM_WEBHOOK_SECRET")
             if not self.telegram_allowed_chat_ids:
                 missing.append("TELEGRAM_ALLOWED_CHAT_IDS")
+        if self.pfa_telegram_bot_token and not self.pfa_telegram_webhook_secret:
+            missing.append("PFA_TELEGRAM_WEBHOOK_SECRET")
         if missing:
             raise ValueError(f"Missing required production settings: {', '.join(missing)}")
         return self

@@ -1,7 +1,16 @@
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import budgets, chat, expenses, health, insights, summary, telegram
+from app.api.routes import (
+    budgets,
+    chat,
+    expenses,
+    health,
+    insights,
+    pfa_telegram,
+    summary,
+    telegram,
+)
 from app.api.security import require_api_key
 from app.core.exception_handlers import register_exception_handlers
 from app.core.config import settings
@@ -34,6 +43,8 @@ def create_app() -> FastAPI:
     app.include_router(summary.router, dependencies=protected)
     app.include_router(insights.router, dependencies=protected)
     app.include_router(telegram.router)
+    # Public PFA bookkeeping bot: its own webhook secret; answers 404 while it has no token.
+    app.include_router(pfa_telegram.router)
     return app
 
 

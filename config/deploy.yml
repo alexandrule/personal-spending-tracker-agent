@@ -39,6 +39,12 @@ env:
     CORS_ORIGINS: https://api.yourdomain.com
     RATE_LIMIT_ENABLED: "true"
     RATE_LIMIT_PER_MINUTE: "60"
+    # Public PFA bookkeeping bot (separate Telegram bot; off while its token is empty).
+    PFA_STORAGE_DIR: /app/data/pfa
+    PFA_MAX_FILE_MB: "10"
+    PFA_TRIAL_DAYS: "14"
+    PFA_PRICE_STARS: "600"
+    PFA_RATE_LIMIT_PER_MINUTE: "30"
   secret:
     - API_KEY
     - DATABASE_URL
@@ -46,6 +52,12 @@ env:
     - TELEGRAM_BOT_TOKEN
     - TELEGRAM_WEBHOOK_SECRET
     - TELEGRAM_ALLOWED_CHAT_IDS
+    - PFA_TELEGRAM_BOT_TOKEN
+    - PFA_TELEGRAM_WEBHOOK_SECRET
+
+# Receipt photos and PDFs of the public bot's users must survive deploys.
+volumes:
+  - pfa-data:/app/data/pfa
 
 accessories:
   postgres:
