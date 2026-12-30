@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Politica de confidențialitate · {{product_name}}</title>
+<meta name="description" content="Ce date păstrează botul, de ce, cât timp și cum le exporți sau le ștergi.">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161c" media="(prefers-color-scheme: dark)">
+<link rel="alternate" hreflang="ro" href="/confidentialitate">
+<link rel="alternate" hreflang="en" href="/privacy">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314574a'/%3E%3Cpath d='M9 11h14M9 16h14' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M10 22l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<a class="skip" href="#doc">Sari la conținut</a>
+
+<header class="wrap top">
+  <a class="brand" href="/" aria-label="{{product_name}}, pagina principală">
+    <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="3.5" y="2.5" width="21" height="23" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    {{product_name}}
+  </a>
+  <a class="lang" href="/privacy" hreflang="en" lang="en">English</a>
+</header>
+
+<main id="doc" class="wrap legal">
+<!-- DRAFT: to be reviewed by a lawyer before launch. The visible notice below is controlled by
+     SHOW_LEGAL_DRAFT_NOTICE in app/api/routes/web.py. Every [BRACKETED] field must be filled in. -->
+{{draft_notice}}
+<h1>Politica de confidențialitate</h1>
+<p class="updated">Ultima actualizare: <mark class="ph">[DATA ULTIMEI ACTUALIZĂRI]</mark></p>
+
+<div class="summary">
+  <p><strong>Pe scurt</strong></p>
+  <ul>
+    <li>Păstrăm ce îi trimiți botului și registrele făcute din asta. Nimic în plus.</li>
+    <li>Nu vindem date și nu facem reclamă pe baza lor.</li>
+    <li>Îți exporți datele cu <span class="cmd">/datele_mele</span> și îți ștergi contul cu <span class="cmd">/sterge_cont</span>, oricând.</li>
+  </ul>
+</div>
+
+<h2>1. Cine răspunde de datele tale</h2>
+<p>Operatorul datelor este <mark class="ph">[NUMELE OPERATORULUI]</mark>, <mark class="ph">[FORMA JURIDICĂ ȘI CUI]</mark>, cu sediul la <mark class="ph">[ADRESA OPERATORULUI]</mark>. Ne poți scrie la <mark class="ph">[E-MAIL DE CONTACT]</mark>.</p>
+<p>În acest document, „botul” este botul de Telegram {{product_name}}, iar „noi” este operatorul de mai sus.</p>
+
+<h2>2. Ce date păstrăm</h2>
+<div class="table-scroll">
+<table>
+  <thead><tr><th scope="col">Date</th><th scope="col">De unde vin</th></tr></thead>
+  <tbody>
+    <tr><td>Identificatorul conversației tale de Telegram (chat ID) și numele din profilul tău de Telegram</td><td>De la Telegram, când pornești botul</td></tr>
+    <tr><td>Mesajele și fotografiile pe care le trimiți botului</td><td>De la tine</td></tr>
+    <tr><td>Înregistrările făcute din ele: sume, date, documente, descrieri, partea deductibilă și răspunsurile tale la întrebările botului</td><td>Calculate de bot din ce ai trimis</td></tr>
+    <tr><td>Evidența plăților: ce ai plătit, când și identificatorul plății</td><td>De la Telegram. Nu primim și nu păstrăm datele cardului tău</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Facturile și bonurile tale pot conține numele clienților sau ale furnizorilor tăi. Le păstrăm doar ca parte din evidența ta.</p>
+<p>Site-ul acesta nu folosește cookie-uri, nu are formulare și nu încarcă scripturi, fonturi sau instrumente de măsurare de la terți. Serverul poate nota în jurnale tehnice adresa IP, ora și pagina cerută. Păstrăm aceste jurnale <mark class="ph">[DURATA JURNALELOR TEHNICE]</mark>.</p>
+
+<h2>3. De ce le folosim și pe ce temei</h2>
+<ul>
+  <li><strong>Ca să îți oferim serviciul:</strong> să trecem înregistrările în registre, să calculăm estimările și să îți trimitem exporturile. Temei: executarea contractului dintre noi, art. 6 alin. (1) lit. b) din GDPR.</li>
+  <li><strong>Ca să încasăm abonamentul și să ținem evidența plăților.</strong> Temei: contractul și obligațiile legale contabile și fiscale, art. 6 alin. (1) lit. b) și c) din GDPR.</li>
+  <li><strong>Ca să ținem serviciul sigur și să reparăm erorile</strong>, prin jurnale tehnice. Temei: interesul nostru legitim, art. 6 alin. (1) lit. f) din GDPR.</li>
+</ul>
+<p>Nu vindem datele, nu le folosim pentru reclamă și nu facem profiluri. Nu luăm decizii automate care să producă efecte juridice asupra ta: calculele botului sunt estimări, pe care le verifici tu.</p>
+
+<h2>4. Cât timp le păstrăm</h2>
+<ul>
+  <li>Mesajele, fotografiile și înregistrările: până îți ștergi contul cu <span class="cmd">/sterge_cont</span>.</li>
+  <li>Evidența plăților: atât cât cere legea contabilă și fiscală, chiar și după ștergerea contului.</li>
+  <li>Copiile de siguranță: se suprascriu în cel mult <mark class="ph">[DURATA COPIILOR DE SIGURANȚĂ]</mark>.</li>
+</ul>
+<p>Dacă perioada de probă se termină și nu plătești, datele rămân până le ștergi tu. Exportul și ștergerea merg în continuare.</p>
+
+<h2>5. Cine mai prelucrează datele</h2>
+<ul>
+  <li><strong>Telegram.</strong> Mesajele dintre tine și bot trec prin serverele Telegram, iar plata se face prin sistemul de plăți din Telegram. Telegram aplică propria politică de confidențialitate. Conversațiile cu boții nu sunt criptate de la un capăt la altul.</li>
+  <li><strong>Furnizorul de găzduire:</strong> <mark class="ph">[FURNIZORUL DE GĂZDUIRE]</mark>, cu servere în <mark class="ph">[ȚARA SERVERELOR]</mark>. Acolo stau baza de date și fișierele.</li>
+  <li><strong>Recunoașterea textului din fotografii.</strong> Fotografiile sunt citite automat, ca să scoatem suma, data și numărul documentului. Dacă pentru asta folosim un furnizor extern, fotografiile ajung și la el, doar în acest scop. Furnizor extern folosit acum: <mark class="ph">[FURNIZORUL DE RECUNOAȘTERE A TEXTULUI]</mark>.</li>
+  <li><strong>Autoritățile</strong>, doar atunci când legea ne obligă.</li>
+</ul>
+<p>Dacă unul dintre acești furnizori prelucrează date în afara Spațiului Economic European, transferul se face cu garanțiile cerute de GDPR, de exemplu clauze contractuale standard.</p>
+
+<h2>6. Drepturile tale</h2>
+<p>GDPR îți dă aceste drepturi. Pe cele mai multe le exerciți direct din bot:</p>
+<ul>
+  <li><strong>Acces și portabilitate:</strong> <span class="cmd">/datele_mele</span> îți trimite datele tale. <span class="cmd">/export</span> îți trimite registrele în Excel și PDF.</li>
+  <li><strong>Ștergere:</strong> <span class="cmd">/sterge_cont</span> îți șterge contul și datele, mai puțin evidența plăților pe care legea ne obligă să o păstrăm.</li>
+  <li><strong>Rectificare:</strong> dacă ceva este greșit, scrie-ne și corectăm.</li>
+  <li><strong>Restricționare și opoziție:</strong> scrie-ne la <mark class="ph">[E-MAIL DE CONTACT]</mark>.</li>
+  <li><strong>Plângere:</strong> te poți adresa Autorității Naționale de Supraveghere a Prelucrării Datelor cu Caracter Personal (ANSPDCP), dataprotection.ro.</li>
+</ul>
+<p>Comenzile merg oricând, și după ce se termină perioada de probă. La cererile trimise pe e-mail răspundem în cel mult o lună.</p>
+
+<h2>7. Securitate</h2>
+<p>Legătura dintre bot și Telegram este criptată. La date au acces doar persoanele care întrețin serviciul. Dacă are loc un incident care îți afectează datele, te anunțăm.</p>
+
+<h2>8. Vârstă</h2>
+<p>Serviciul este pentru persoane de cel puțin 18 ani care desfășoară o activitate independentă.</p>
+
+<h2>9. Schimbări ale acestei politici</h2>
+<p>Dacă schimbăm ceva important, te anunțăm în bot înainte ca schimbarea să se aplice.</p>
+
+<h2>10. Contact</h2>
+<p><mark class="ph">[NUMELE OPERATORULUI]</mark>, <mark class="ph">[ADRESA OPERATORULUI]</mark>, <mark class="ph">[E-MAIL DE CONTACT]</mark>.</p>
+</main>
+
+<footer class="wrap foot">
+  <p>{{product_name}} este un bot de Telegram pentru evidența PFA în sistem real. Nu ține loc de contabil sau de consultant fiscal.</p>
+  <nav aria-label="Legal">
+    <a href="/">Înapoi la pagina principală</a>
+    <a href="/confidentialitate">Confidențialitate</a>
+    <a href="/termeni">Termeni</a>
+  </nav>
+</footer>
+</body>
+</html>

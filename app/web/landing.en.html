@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{product_name}}: your PFA books, kept from Telegram</title>
+<meta name="description" content="A Telegram bot for Romanian freelancers (PFA, taxed on real income). Text or photograph an expense or an income and it is filed in your two registers. 14 days free, then 49 lei a month.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_GB">
+<meta property="og:title" content="{{product_name}}: your PFA books, kept from Telegram">
+<meta property="og:description" content="Text or photograph an expense or an income. The bot files it in your registers, with the deductible part and the legal reference.">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161c" media="(prefers-color-scheme: dark)">
+<link rel="alternate" hreflang="ro" href="/">
+<link rel="alternate" hreflang="en" href="/en">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314574a'/%3E%3Cpath d='M9 11h14M9 16h14' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M10 22l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="/en" aria-label="{{product_name}}, home page">
+    <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="3.5" y="2.5" width="21" height="23" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    {{product_name}}
+  </a>
+  <a class="lang" href="/" hreflang="ro" lang="ro">Română</a>
+</header>
+
+<main id="content">
+
+  <section class="wrap hero" aria-labelledby="title">
+    <div>
+      <p class="eyebrow">Telegram bot for Romanian freelancers</p>
+      <h1 id="title"><span>Text the expense.</span> <span>It is in your books.</span></h1>
+      <p class="lead">Send a message or a photo of the invoice. The bot files the expense or the income in your journal of receipts and payments and counts it in your tax register, with the deductible part and the legal reference.</p>
+      <div class="cta-row">
+        <a class="btn" href="{{bot_url}}" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.4 3.3 2.7 10.6c-.9.3-.9 1.5 0 1.8l4.6 1.5 1.8 5.7c.2.7 1.1.9 1.6.4l2.6-2.5 4.6 3.4c.6.4 1.4.1 1.6-.6L22.7 4.5c.2-.8-.6-1.5-1.3-1.2ZM9.7 13.7l8.1-5.3-6.4 6.6-.4 3.3-1.3-4.6Z"/></svg>
+          Open in Telegram
+        </a>
+        <p class="price-note"><strong>14 days free.</strong> Then 49 lei a month.</p>
+      </div>
+      <p class="audience">For a <abbr lang="ro" title="persoană fizică autorizată">PFA</abbr> and other independent activities taxed on real income (<span lang="ro">sistem real</span>).</p>
+    </div>
+
+    <div class="slip" role="group" aria-label="Example: from a message to the register">
+      <p class="slip-label">You type</p>
+      <p class="typed">laptop 4200 lei, invoice 1234</p>
+      <svg class="slip-arrow" viewBox="0 0 20 26" aria-hidden="true" focusable="false"><path d="M10 2v20M3 15l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <p class="slip-label">The bot files it in the journal</p>
+      <dl class="entry">
+        <div><dt>Date</dt><dd>14.03</dd></div>
+        <div><dt>Document</dt><dd>Invoice 1234</dd></div>
+        <div><dt>Description</dt><dd>Laptop</dd></div>
+        <div><dt>Payments</dt><dd>4,200.00 lei</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="how">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">01</span>
+      <h2 id="how">How it works</h2>
+    </div>
+    <div class="two-col">
+      <ol class="steps">
+        <li>
+          <h3>Text it or photograph it</h3>
+          <p>Send the bot an expense or an income the way you would jot it down for yourself. A photo of the invoice or the receipt works too.</p>
+        </li>
+        <li>
+          <h3>The bot asks when it is not sure</h3>
+          <p>Business or personal use? An amount it cannot read clearly? It asks you. It does not guess.</p>
+        </li>
+        <li>
+          <h3>The entry goes into your registers</h3>
+          <p>You find it in the journal, and it is counted in the tax register. You see the deductible part and the article of law it rests on.</p>
+        </li>
+      </ol>
+
+      <figure class="chat">
+        <div class="chat-bar" aria-hidden="true">
+          <span class="chat-avatar"><svg viewBox="0 0 28 28" focusable="false"><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span>
+            <span class="chat-name">{{product_name}}</span><br>
+            <span class="chat-sub">bot</span>
+          </span>
+        </div>
+        <ol class="chat-log">
+          <li class="msg me">
+            <span class="sr-only">You:</span>
+            <p>diesel 250 lei, invoice 0457</p>
+            <time>18:42</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">Bot:</span>
+            <p>Do you use the car only for your business, or for personal trips too?</p>
+            <time>18:42</time>
+          </li>
+          <li class="keys" aria-label="Reply options">
+            <span>Business only</span>
+            <span>Personal too</span>
+          </li>
+          <li class="msg me">
+            <span class="sr-only">You:</span>
+            <p>Personal too</p>
+            <time>18:43</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">Bot:</span>
+            <p><strong>Filed in your journal.</strong></p>
+            <p>Payment <span class="num">250.00 lei</span>, 14.03, invoice 0457.</p>
+            <p>Deductible: <span class="num">125.00 lei</span> (50%).</p>
+            <p class="fine">Legal reference: <span lang="ro">art. 68 alin. (7) lit. k) din Codul fiscal</span>.</p>
+            <time>18:43</time>
+          </li>
+          <li class="msg me">
+            <span class="sr-only">You:</span>
+            <p>/export</p>
+            <time>18:45</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">Bot:</span>
+            <div class="file">
+              <span class="file-ico" aria-hidden="true"><svg viewBox="0 0 20 20" focusable="false"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 17h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span><span class="file-name">Registre-PFA.xlsx</span><br><span class="file-meta">Excel</span></span>
+            </div>
+            <div class="file">
+              <span class="file-ico" aria-hidden="true"><svg viewBox="0 0 20 20" focusable="false"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 17h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span><span class="file-name">Registre-PFA.pdf</span><br><span class="file-meta">PDF</span></span>
+            </div>
+            <time>18:45</time>
+          </li>
+        </ol>
+        <figcaption class="caption">An illustrative conversation with the bot.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="get">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">02</span>
+      <h2 id="get">What you get</h2>
+    </div>
+    <div class="two-col">
+      <ul class="gets">
+        <li>
+          <h3>Both registers, kept up to date</h3>
+          <p>The journal of receipts and payments (<span lang="ro">Registrul-jurnal de încasări și plăți</span>) and the tax register (<span lang="ro">Registrul de evidență fiscală</span>) are filled in from your messages, entry by entry.</p>
+        </li>
+        <li>
+          <h3>The year so far, with a tax estimate</h3>
+          <p><span class="cmd">/registru</span> shows your income, your deductible expenses, your net income and an estimate of income tax, CAS (pension contribution) and CASS (health contribution).</p>
+        </li>
+        <li>
+          <h3>Export to Excel and PDF</h3>
+          <p><span class="cmd">/export</span> sends you the registers, ready to use when you fill in the <span lang="ro">Declarația Unică</span> (the annual tax return).</p>
+        </li>
+      </ul>
+
+      <figure class="ledger">
+        <div class="ledger-title">Journal of receipts and payments</div>
+        <div class="ledger-scroll">
+          <table>
+            <thead>
+              <tr><th scope="col">Date</th><th scope="col" class="doc-col">Document</th><th scope="col">Description</th><th scope="col" class="n">Receipts</th><th scope="col" class="n">Payments</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="d">03.03</td><td class="doc-col">Invoice 12</td><td>Services provided<span class="doc-inline">Invoice 12</span></td><td class="n">3,500.00</td><td class="n"></td></tr>
+              <tr><td class="d">05.03</td><td class="doc-col">Invoice 221</td><td>Software subscription<span class="doc-inline">Invoice 221</span></td><td class="n"></td><td class="n">95.00</td></tr>
+              <tr><td class="d">14.03</td><td class="doc-col">Invoice 0457</td><td>Diesel<span class="doc-inline">Invoice 0457</span></td><td class="n"></td><td class="n">250.00</td></tr>
+            </tbody>
+            <tfoot>
+              <tr><td>Total</td><td class="doc-col"></td><td></td><td class="n">3,500.00</td><td class="n">345.00</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <figcaption class="caption">An illustrative extract. Amounts are in lei.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="price">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">03</span>
+      <h2 id="price">Price and limits</h2>
+    </div>
+    <div class="two-col">
+      <div class="price">
+        <p class="price-free">14 days free, then</p>
+        <p class="price-big">49 lei <small>a month</small></p>
+        <p>You pay inside Telegram. Your card details never reach us.</p>
+        <p class="compare">For comparison: an accountant for a PFA typically costs 200 to 500 lei a month. The bot does not do an accountant's job. It keeps your registers up to date.</p>
+        <a class="btn" href="{{bot_url}}" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.4 3.3 2.7 10.6c-.9.3-.9 1.5 0 1.8l4.6 1.5 1.8 5.7c.2.7 1.1.9 1.6.4l2.6-2.5 4.6 3.4c.6.4 1.4.1 1.6-.6L22.7 4.5c.2-.8-.6-1.5-1.3-1.2ZM9.7 13.7l8.1-5.3-6.4 6.6-.4 3.3-1.3-4.6Z"/></svg>
+          Open in Telegram
+        </a>
+      </div>
+
+      <div class="limits">
+        <h3>What it is not</h3>
+        <ul>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>It is not an accountant or a tax adviser.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>It does not file the <span lang="ro">Declarația Unică</span> for you. You fill it in and file it yourself.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>The income tax, CAS and CASS figures you see are estimates. Check them before you file.</span>
+          </li>
+        </ul>
+
+        <h3>Your data stays yours</h3>
+        <ul>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Export it at any time with <span class="cmd">/datele_mele</span>.</span>
+          </li>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Delete your account at any time with <span class="cmd">/sterge_cont</span>.</span>
+          </li>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Both keep working after the free trial ends.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap foot">
+  <p>{{product_name}} is a Telegram bot that keeps the books of Romanian freelancers taxed on real income. It does not replace an accountant or a tax adviser.</p>
+  <nav aria-label="Legal">
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="/" hreflang="ro" lang="ro">Română</a>
+  </nav>
+</footer>
+</body>
+</html>

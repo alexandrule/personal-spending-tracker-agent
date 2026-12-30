@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terms of use · {{product_name}}</title>
+<meta name="description" content="What the service does and does not do, the price and the rules of use.">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161c" media="(prefers-color-scheme: dark)">
+<link rel="alternate" hreflang="ro" href="/termeni">
+<link rel="alternate" hreflang="en" href="/terms">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314574a'/%3E%3Cpath d='M9 11h14M9 16h14' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M10 22l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<a class="skip" href="#doc">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="/en" aria-label="{{product_name}}, home page">
+    <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="3.5" y="2.5" width="21" height="23" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    {{product_name}}
+  </a>
+  <a class="lang" href="/termeni" hreflang="ro" lang="ro">Română</a>
+</header>
+
+<main id="doc" class="wrap legal">
+<!-- DRAFT: to be reviewed by a lawyer before launch. The visible notice below is controlled by
+     SHOW_LEGAL_DRAFT_NOTICE in app/api/routes/web.py. Every [BRACKETED] field must be filled in. -->
+{{draft_notice}}
+<h1>Terms of use</h1>
+<p class="updated">Last updated: <mark class="ph">[LAST UPDATED DATE]</mark></p>
+
+<div class="summary">
+  <p><strong>In short</strong></p>
+  <ul>
+    <li>The bot keeps your registers from what you send it. It is not an accountant and it does not file tax returns.</li>
+    <li>14 days free, then 49 lei a month.</li>
+    <li>You can leave at any time and take your data with you.</li>
+  </ul>
+</div>
+
+<h2>1. Who we are</h2>
+<p>The {{product_name}} service is provided by <mark class="ph">[CONTROLLER NAME]</mark>, <mark class="ph">[LEGAL FORM AND TAX ID]</mark>, with its registered address at <mark class="ph">[CONTROLLER ADDRESS]</mark>. You can write to us at <mark class="ph">[CONTACT E-MAIL]</mark>.</p>
+<p>By using the bot you accept these terms. If you do not agree with them, please do not use it.</p>
+
+<h2>2. What the service does</h2>
+<ul>
+  <li>It takes the expenses and income you text or photograph in Telegram.</li>
+  <li>It files them in your <span lang="ro">Registrul-jurnal de încasări și plăți</span> and counts them in your <span lang="ro">Registrul de evidență fiscală</span>, with the deductible part and the legal reference.</li>
+  <li>When it is not sure, for example whether an expense is for business or personal use, or when an amount is unclear, it asks you.</li>
+  <li><span class="cmd">/registru</span> shows the year so far: income, deductible expenses, net income and an estimate of income tax, CAS and CASS.</li>
+  <li><span class="cmd">/export</span> sends you the registers as Excel and PDF.</li>
+</ul>
+
+<h2>3. What it does not do</h2>
+<ul>
+  <li>It is not an accounting service or a tax advice service.</li>
+  <li>It does not file the <span lang="ro">Declarația Unică</span> or any other tax return for you.</li>
+  <li>The income tax, CAS and CASS figures shown are estimates. Check them before you file, on your own or with an accountant.</li>
+</ul>
+<p>You are responsible for the data you send to the bot and for the returns you file. The bot is not an archive: keep your original invoices and receipts, as the law requires.</p>
+
+<h2>4. Who can use it</h2>
+<p>The service is for people aged 18 or over who carry out an independent activity in Romania that is taxed on real income (<span lang="ro">sistem real</span>), for example as a PFA. You need a Telegram account.</p>
+
+<h2>5. Free trial and price</h2>
+<ul>
+  <li>The first 14 days are free.</li>
+  <li>After that, the service costs 49 lei a month.</li>
+  <li>Payment is made inside Telegram, through Telegram's payment system. We never receive your card details.</li>
+  <li>Renewal, cancellation and refunds: <mark class="ph">[RENEWAL AND REFUND RULE]</mark>.</li>
+  <li>If we change the price, we will tell you in the bot at least 30 days in advance.</li>
+</ul>
+<p>If the free trial ends and you do not pay, you can still export and delete your data.</p>
+
+<h2>6. Your data</h2>
+<p>The entries are yours. You can export them at any time with <span class="cmd">/datele_mele</span> and delete your account at any time with <span class="cmd">/sterge_cont</span>. How we process data is set out in the <a href="/privacy">Privacy policy</a>.</p>
+
+<h2>7. Fair use</h2>
+<ul>
+  <li>Send only documents you have the right to use.</li>
+  <li>Do not try to break the service, overload it or reach other people's data.</li>
+</ul>
+<p>If you break these rules, we may suspend your account. We will tell you in the bot, and you will still be able to export your data.</p>
+
+<h2>8. Availability</h2>
+<p>We work to keep the bot running all the time, but interruptions and errors can happen. We recommend exporting your registers from time to time.</p>
+
+<h2>9. Liability</h2>
+<p>We are liable for the service we provide, within the limits of the law. We are not liable for taxes, interest, penalties or other amounts that arise from returns filed without the figures being checked.</p>
+<p>Nothing in these terms limits any right of yours that the law does not allow to be limited.</p>
+
+<h2>10. Ending the service</h2>
+<p>You can stop at any time: delete your account with <span class="cmd">/sterge_cont</span>. If we close the service, we will tell you in the bot in good time, so that you can export your data.</p>
+
+<h2>11. Changes to these terms</h2>
+<p>If we change these terms, we will tell you in the bot before the change applies. If you do not agree, you can stop using the service.</p>
+
+<h2>12. Governing law</h2>
+<p>These terms are governed by Romanian law. Disputes we cannot settle together go to the competent courts in Romania.</p>
+
+<h2>13. Contact</h2>
+<p><mark class="ph">[CONTROLLER NAME]</mark>, <mark class="ph">[CONTROLLER ADDRESS]</mark>, <mark class="ph">[CONTACT E-MAIL]</mark>.</p>
+</main>
+
+<footer class="wrap foot">
+  <p>{{product_name}} is a Telegram bot that keeps the books of Romanian freelancers taxed on real income. It does not replace an accountant or a tax adviser.</p>
+  <nav aria-label="Legal">
+    <a href="/en">Back to the home page</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+  </nav>
+</footer>
+</body>
+</html>

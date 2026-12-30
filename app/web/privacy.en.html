@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · {{product_name}}</title>
+<meta name="description" content="What data the bot keeps, why, for how long, and how to export or delete it.">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161c" media="(prefers-color-scheme: dark)">
+<link rel="alternate" hreflang="ro" href="/confidentialitate">
+<link rel="alternate" hreflang="en" href="/privacy">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314574a'/%3E%3Cpath d='M9 11h14M9 16h14' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M10 22l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<a class="skip" href="#doc">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="/en" aria-label="{{product_name}}, home page">
+    <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="3.5" y="2.5" width="21" height="23" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    {{product_name}}
+  </a>
+  <a class="lang" href="/confidentialitate" hreflang="ro" lang="ro">Română</a>
+</header>
+
+<main id="doc" class="wrap legal">
+<!-- DRAFT: to be reviewed by a lawyer before launch. The visible notice below is controlled by
+     SHOW_LEGAL_DRAFT_NOTICE in app/api/routes/web.py. Every [BRACKETED] field must be filled in. -->
+{{draft_notice}}
+<h1>Privacy policy</h1>
+<p class="updated">Last updated: <mark class="ph">[LAST UPDATED DATE]</mark></p>
+
+<div class="summary">
+  <p><strong>In short</strong></p>
+  <ul>
+    <li>We keep what you send to the bot and the registers built from it. Nothing more.</li>
+    <li>We do not sell data and we do not use it for advertising.</li>
+    <li>You can export your data with <span class="cmd">/datele_mele</span> and delete your account with <span class="cmd">/sterge_cont</span> at any time.</li>
+  </ul>
+</div>
+
+<h2>1. Who is responsible for your data</h2>
+<p>The data controller is <mark class="ph">[CONTROLLER NAME]</mark>, <mark class="ph">[LEGAL FORM AND TAX ID]</mark>, with its registered address at <mark class="ph">[CONTROLLER ADDRESS]</mark>. You can write to us at <mark class="ph">[CONTACT E-MAIL]</mark>.</p>
+<p>In this document, "the bot" is the {{product_name}} Telegram bot and "we" is the controller named above.</p>
+
+<h2>2. What data we keep</h2>
+<div class="table-scroll">
+<table>
+  <thead><tr><th scope="col">Data</th><th scope="col">Where it comes from</th></tr></thead>
+  <tbody>
+    <tr><td>The identifier of your Telegram chat (chat ID) and the name in your Telegram profile</td><td>From Telegram, when you start the bot</td></tr>
+    <tr><td>The messages and photos you send to the bot</td><td>From you</td></tr>
+    <tr><td>The entries built from them: amounts, dates, documents, descriptions, the deductible part and your answers to the bot's questions</td><td>Worked out by the bot from what you sent</td></tr>
+    <tr><td>Payment records: what you paid, when, and the payment identifier</td><td>From Telegram. We never receive or keep your card details</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Your invoices and receipts may contain the names of your clients or suppliers. We keep them only as part of your records.</p>
+<p>This website uses no cookies, has no forms and loads no scripts, fonts or measurement tools from third parties. The server may record the IP address, the time and the page requested in technical logs. We keep these logs for <mark class="ph">[TECHNICAL LOG RETENTION]</mark>.</p>
+
+<h2>3. Why we use it, and on what legal basis</h2>
+<ul>
+  <li><strong>To provide the service:</strong> to file entries in your registers, work out the estimates and send you the exports. Basis: performance of our contract with you, Article 6(1)(b) GDPR.</li>
+  <li><strong>To charge the subscription and keep payment records.</strong> Basis: the contract and our legal accounting and tax obligations, Article 6(1)(b) and (c) GDPR.</li>
+  <li><strong>To keep the service secure and fix errors</strong>, through technical logs. Basis: our legitimate interest, Article 6(1)(f) GDPR.</li>
+</ul>
+<p>We do not sell the data, use it for advertising or build profiles. We make no automated decisions that have legal effects on you: the bot's calculations are estimates, which you check yourself.</p>
+
+<h2>4. How long we keep it</h2>
+<ul>
+  <li>Messages, photos and entries: until you delete your account with <span class="cmd">/sterge_cont</span>.</li>
+  <li>Payment records: for as long as accounting and tax law requires, also after the account is deleted.</li>
+  <li>Backups: overwritten within <mark class="ph">[BACKUP RETENTION]</mark>.</li>
+</ul>
+<p>If the free trial ends and you do not pay, your data stays until you delete it. Export and deletion keep working.</p>
+
+<h2>5. Who else processes the data</h2>
+<ul>
+  <li><strong>Telegram.</strong> Messages between you and the bot pass through Telegram's servers, and payment is made through Telegram's payment system. Telegram applies its own privacy policy. Conversations with bots are not end-to-end encrypted.</li>
+  <li><strong>The hosting provider:</strong> <mark class="ph">[HOSTING PROVIDER]</mark>, with servers in <mark class="ph">[SERVER COUNTRY]</mark>. The database and the files are stored there.</li>
+  <li><strong>Text recognition for photos.</strong> Photos are read automatically to extract the amount, the date and the document number. If we use an external provider for this, your photos reach that provider too, for this purpose only. External provider in use now: <mark class="ph">[TEXT-RECOGNITION PROVIDER]</mark>.</li>
+  <li><strong>Public authorities</strong>, only when the law obliges us.</li>
+</ul>
+<p>If one of these providers processes data outside the European Economic Area, the transfer is covered by the safeguards the GDPR requires, such as standard contractual clauses.</p>
+
+<h2>6. Your rights</h2>
+<p>The GDPR gives you these rights. You can use most of them directly in the bot:</p>
+<ul>
+  <li><strong>Access and portability:</strong> <span class="cmd">/datele_mele</span> sends you your data. <span class="cmd">/export</span> sends you the registers as Excel and PDF.</li>
+  <li><strong>Erasure:</strong> <span class="cmd">/sterge_cont</span> deletes your account and your data, except the payment records the law obliges us to keep.</li>
+  <li><strong>Rectification:</strong> if something is wrong, write to us and we will correct it.</li>
+  <li><strong>Restriction and objection:</strong> write to us at <mark class="ph">[CONTACT E-MAIL]</mark>.</li>
+  <li><strong>Complaint:</strong> you can contact the Romanian data protection authority, <span lang="ro">Autoritatea Națională de Supraveghere a Prelucrării Datelor cu Caracter Personal</span> (ANSPDCP), dataprotection.ro.</li>
+</ul>
+<p>The commands work at any time, also after the free trial ends. We answer requests sent by e-mail within one month.</p>
+
+<h2>7. Security</h2>
+<p>The connection between the bot and Telegram is encrypted. Only the people who maintain the service have access to the data. If an incident affects your data, we will tell you.</p>
+
+<h2>8. Age</h2>
+<p>The service is for people aged 18 or over who carry out an independent activity.</p>
+
+<h2>9. Changes to this policy</h2>
+<p>If we change something important, we will tell you in the bot before the change applies.</p>
+
+<h2>10. Contact</h2>
+<p><mark class="ph">[CONTROLLER NAME]</mark>, <mark class="ph">[CONTROLLER ADDRESS]</mark>, <mark class="ph">[CONTACT E-MAIL]</mark>.</p>
+</main>
+
+<footer class="wrap foot">
+  <p>{{product_name}} is a Telegram bot that keeps the books of Romanian freelancers taxed on real income. It does not replace an accountant or a tax adviser.</p>
+  <nav aria-label="Legal">
+    <a href="/en">Back to the home page</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+  </nav>
+</footer>
+</body>
+</html>
