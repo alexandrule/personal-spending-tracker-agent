@@ -133,6 +133,10 @@ class Country:
     # Regime key -> (Romanian, English): the first message suggested after sign-up, with a
     # ``{days}`` placeholder; other regimes get the bot's generic invitation.
     first_entry_by_regime: Mapping[str, tuple[str, str]] | None = None
+    # Regime key -> text key -> (Romanian, English): texts a regime words for itself in
+    # place of the bot's generic ones: "help" (/ajutor), "not_understood" (a message with
+    # nothing to file) and "zero_headcount" (said after a headcount of zero).
+    texts_by_regime: Mapping[str, Mapping[str, tuple[str, str]]] | None = None
     # Regime keys whose /export also sends a CSV; ``export_csv`` is then called with a
     # third argument, the taxes object (the month-by-month table follows the journal).
     csv_regimes: tuple[str, ...] = ()
@@ -342,6 +346,7 @@ def _moldova() -> Country:
         reread=books.reread,
         fx_note_by_regime=regimes.FX_NOTE_BY_REGIME,
         first_entry_by_regime=regimes.FIRST_ENTRY,
+        texts_by_regime=regimes.TEXTS_BY_REGIME,
         csv_regimes=("rezident_it_park",),
     )
 

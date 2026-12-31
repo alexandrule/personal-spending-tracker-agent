@@ -97,6 +97,11 @@ async def test_it_park_owner_from_start_to_exports_with_the_real_core(
     )
     assert response.action == "saved" and "nu se mai adună" in chat.last_reply()
 
+    # --- a payment that names an invoice already recorded: filed with no question
+    response = await chat.say("am încasat factura 12 de la Globex 30000 lei")
+    assert response.action == "saved"
+    assert "Factura 12 este deja trecută ca venit" in chat.last_reply()
+
     # --- an English message: an invoice in dollars
     await chat.say("invoice #14 to Initech 2500 USD")
     assert "venit din vânzări 46.879,50 lei · factură 14" in chat.last_reply()  # 2500 × 18.7518
@@ -141,7 +146,9 @@ async def test_it_park_owner_from_start_to_exports_with_the_real_core(
         "înregistrări): 16.210,32 lei"
     ) in summary
     assert "30.12.2026: 50.000,00 lei → impozit reținut 6% = 3.000,00 lei" in summary
-    assert "O încasare de facturi deja trecute, 100.125,00 lei: nu se adună la venit." in summary
+    assert "2 încasări de facturi deja trecute, 130.125,00 lei: nu se adună la venit." in summary
+    assert "depune singură IU17 la Serviciul Fiscal de Stat (SFS)" in summary
+    assert "suma trecută este luată ca brută" in summary
     assert "salarii 40.000,00 lei, alte plăți 2.250,22 lei" in summary
     assert "depune singură IU17" in summary and "⚠ de verificat" in summary
     for tag in ("[C1]", "[C2]", "UNCONFIRMED", "presupus"):
@@ -178,13 +185,17 @@ async def test_it_park_owner_from_start_to_exports_with_the_real_core(
         (D("30000.00"), zero),  # invoice 12, dated 15 November
         (D("100125.00"), zero),  # 5000 EUR invoiced
         (zero, zero),  # the same 5000 EUR received: shown, not added
+        (zero, zero),  # invoice 12 paid: shown, not added
         (D("46879.50"), zero),  # 2500 USD invoiced
         (zero, D("40000.00")),  # salaries
         (zero, D("2250.22")),  # hosting
         (zero, D("50000.00")),  # dividend
         (D("10000.00"), zero),  # other activity
     ]
-    assert "nu se adună" in entries[2][4] and "[dividende / dividends]" in entries[6][4]
+    assert "nu se adună" in entries[2][4] and "[dividende / dividends]" in entries[7][4]
+    assert entries[1][4] == "[venit din vânzări (facturat) / sales revenue (invoiced)] Factură Acme"
+    headings = next(row for row in rows if row[0] == "Nr. / No.")
+    assert headings[6] == "Venit din vânzări, facturat (lei) / Sales revenue, invoiced (MDL)"
     estimate = " ".join(
         str(c) for row in workbook["Estimare"].iter_rows(values_only=True) for c in row if c
     )
@@ -230,7 +241,7 @@ async def test_it_park_owner_from_start_to_exports_with_the_real_core(
             "user_taps": sum(s["user"]["kind"] == "tap" for s in to_export),
             "user_photos": 0,
             "user_actions_total": steps_to_export,
-            "entries_filed": 8,
+            "entries_filed": 9,
             "bot_processing_seconds": round(seconds_to_export, 3),
             "slowest_step_ms": max(s["ms"] for s in to_export),
         },

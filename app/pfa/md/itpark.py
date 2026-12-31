@@ -42,18 +42,79 @@ CAT_RECEIPT = "md_itp_incasare"  # money received for an invoice already recorde
 CAT_DIVIDEND = "md_itp_dividend"
 CAT_SALARY = "md_itp_salarii"
 CAT_NOTE = "md_itp_nota"  # any other payment: a note
+# Money that is not sales revenue whichever way it moved: a loan, the owner's own money,
+# a refund, interest. Shown in the journal, added nowhere.
+CAT_OUTSIDE = "md_itp_alt"
 REVENUE = (CAT_REVENUE, CAT_REVENUE_OTHER)
+NOT_ADDED = (CAT_RECEIPT, CAT_OUTSIDE)  # shown in the journal with empty amount columns
 ANSWER_NEW = "itp_new"
 ANSWER_PAID = "itp_paid"
+ANSWER_OUTSIDE = "itp_outside"
 
 NATURE = {
-    CAT_REVENUE: ("venit din vânzări", "sales revenue"),
-    CAT_REVENUE_OTHER: ("venit din vânzări, altă activitate", "sales revenue, other activity"),
-    CAT_RECEIPT: ("încasare factură deja trecută, nu se adună", "payment of a recorded invoice"),
+    CAT_REVENUE: ("venit din vânzări (facturat)", "sales revenue (invoiced)"),
+    CAT_REVENUE_OTHER: (
+        "venit din vânzări (facturat), altă activitate",
+        "sales revenue (invoiced), other activity",
+    ),
+    CAT_RECEIPT: (
+        "încasare, factură deja trecută: nu se adună",
+        "receipt for a recorded invoice: not added",
+    ),
     CAT_DIVIDEND: ("dividende", "dividends"),
     CAT_SALARY: ("salarii, notă", "salaries, note"),
     CAT_NOTE: ("plată, notă", "payment, note"),
+    CAT_OUTSIDE: ("nu este venit din vânzări, notă", "not sales revenue, note"),
 }
+JOURNAL_INCOME_HEADING = "Venit din vânzări, facturat (lei) / Sales revenue, invoiced (MDL)"
+JOURNAL_EXPENSE_HEADING = "Plăți, note (lei) / Payments, notes (MDL)"
+# The description the reader gives to money that is not sales revenue; the treatment
+# functions recognise it.
+OUTSIDE_MARK = "Nu este venit din vânzări"
+_OUTSIDE_MARK = re.compile(r"^nu este venit din vanzari\b")
+# The shared reader's questions that, for a company, need no answer: whichever way the
+# money moved it is not sales revenue and the single tax does not change.
+_SHARED_OUTSIDE = {
+    "nonbiz": (
+        "restituire sau alt venit care nu vine din vânzări",
+        "a refund or other non-sales money",
+    ),
+    "direction_loan": ("împrumut sau credit", "a loan"),
+    "direction_own": (
+        "bani proprii puși în societate",
+        "the owner's own money put into the company",
+    ),
+    "direction_interest": ("dobândă", "interest"),
+}
+_INTERNAL_RO = (
+    "Pare o mișcare între conturile societății (transfer, schimb valutar, retragere sau "
+    "depunere de numerar): nu este nici venit din vânzări, nici plată. N-am trecut nimic și "
+    "impozitul unic nu se schimbă."
+)
+_INTERNAL_EN = (
+    "This looks like money moved between the company's own accounts (transfer, exchange, "
+    "cash withdrawal or deposit): neither sales revenue nor a payment. Nothing was recorded "
+    "and the single tax does not change."
+)
+INTERNAL_REPLY = (_INTERNAL_RO, _INTERNAL_EN)
+_OUTSIDE_NOTE_RO = (
+    "Împrumuturile, banii proprii puși în societate, restituirile și dobânzile nu sunt venit "
+    "din vânzări. Dacă este de fapt plata unui client, șterge cu /anuleaza și scrie „am "
+    "facturat …”."
+)
+_OUTSIDE_NOTE_EN = (
+    "Loans, the owner's own money put into the company, refunds and interest are not sales "
+    "revenue. If this is in fact a client's payment, remove it with /undo and write "
+    '"invoiced …".'
+)
+CURRENCY_ASSUMED = (
+    "Mesajul nu spune moneda: am luat suma în lei (MDL).",
+    "The message names no currency: the amount was taken in lei (MDL).",
+)
+_FROM_SOMEONE = re.compile(r"\b(?:de la|from)\b")
+_CURRENCY_WORD = re.compile(
+    r"\b(?:lei|leu|mdl|eur|euro|usd|dolari?|dollars?|ron|gbp|chf|uah|rub|pln)\b|[$€£]"
+)
 
 # All patterns run on ``normalize_text`` output: lower case, no diacritics, punctuation
 # turned into spaces ("invoice #14" -> "invoice 14", "ne-a plătit" -> "ne a platit").
@@ -99,6 +160,11 @@ CHOICES_RECEIPT = (
         "Încasarea unei facturi deja trecute (nu schimbă impozitul)",
         "Payment of an invoice already recorded (does not change the tax)",
     ),
+    (
+        ANSWER_OUTSIDE,
+        "Nu este venit (împrumut, bani proprii, restituire)",
+        "Not revenue (loan, own money, refund)",
+    ),
 )
 
 
@@ -143,7 +209,9 @@ class ItpBook:
     dividends: tuple[Dividend, ...]
     salaries: Decimal
     other_payments: Decimal
-    first_period: tuple[int, int] | None  # (year, month) of the user's earliest record
+    first_period: tuple[int, int] | None = None  # (year, month) of the earliest record
+    outside: Decimal = ZERO  # loans, own money, refunds, interest: not revenue, not payments
+    outside_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -178,10 +246,13 @@ def reread(text: str, result: ReadResult) -> ReadResult:
     and money received is settled by one tap (``classify_income``). Anything else is
     returned unchanged.
     """
-    if len(result.entries) != 1 or result.ask == "direction":
+    if len(result.entries) != 1:
         return result
     entry = result.entries[0]
     words = normalize_text(text or entry.raw)
+    shared = _shared_question(result)
+    if shared == "internal":
+        return ReadResult("unsure", (), INTERNAL_REPLY[0], INTERNAL_REPLY[1])
     if _DIVIDEND.search(words):
         described = entry.description or "Dividende"
         return ReadResult("entries", (replace(entry, kind="expense", description=described),))
@@ -189,20 +260,84 @@ def reread(text: str, result: ReadResult) -> ReadResult:
         described = entry.description or "Salarii"
         return ReadResult("entries", (replace(entry, kind="expense", description=described),))
     if invoice_issued(words):
-        described = entry.description
-        if entry.kind != "income" or not described or described == entry.counterparty:
-            parts = ("Factura", entry.doc_number, entry.counterparty)
-            described = " ".join(part for part in parts if part)
-            if entry.description and entry.description != entry.counterparty:
-                described = f"{described} · {entry.description}"
+        described = entry.description or ""
+        plain = normalize_text(described)
+        # The shared reader calls money in "Încasare <client>": an invoice issued is not one.
+        generic = plain.startswith(("incasare", "receipt", "payment"))
+        if generic or not re.search(r"\bfactur|\binvoice", plain):
+            parts = ("Factură", entry.doc_number, entry.counterparty)
+            named = " ".join(part for part in parts if part)
+            if not described or described == entry.counterparty or generic:
+                described = named
+            elif entry.counterparty:
+                described = f"{named} · {described}"
+            else:
+                described = f"{named} {described}"
         return ReadResult(
             "entries",
             (replace(entry, kind="income", doc_type="factura", description=described),),
         )
+    if _only_names_a_party(entry, result, words):
+        # "factura 16 Acme 2000 EUR", "Payoneer 2000 USD": a name and an amount, nothing
+        # bought and nobody paying. It may be an invoice issued (revenue) or a supplier's
+        # bill: filing it as a payment would understate the month's base, so ask.
+        return ReadResult("unsure", result.entries, NAME_ONLY_Q[0], NAME_ONLY_Q[1], "direction")
+    if shared in _SHARED_OUTSIDE:
+        # A loan, the owner's own money, a refund, interest: no question, a note.
+        what = entry.description or _SHARED_OUTSIDE[shared][0]
+        kind = "income" if shared in ("nonbiz", "direction_own") else entry.kind
+        described = f"{OUTSIDE_MARK}: {what}"
+        return ReadResult("entries", (replace(entry, kind=kind, description=described),))
+    if result.ask == "direction":
+        if _FROM_SOMEONE.search(words) and not _WE_PAID.search(words):
+            # "avans de la Acme 2000 EUR": money in; the one-tap question settles what it is.
+            return ReadResult("entries", (replace(entry, kind="income"),))
+        return result
     if entry.kind == "income" and result.status == "unsure" and not _NOT_REVENUE.search(words):
         # "De la cine?" / "a fost încasată?" are replaced by the one-tap question.
         return ReadResult("entries", (entry,))
     return result
+
+
+NAME_ONLY_Q = (
+    (
+        "Mesajul numește doar o firmă sau un cont și o sumă. Este o factură emisă de tine "
+        "(venit din vânzări) sau o plată făcută de societate?"
+    ),
+    (
+        "The message names only a company or an account and an amount. Is it an invoice you "
+        "issued (sales revenue) or a payment the company made?"
+    ),
+)
+_LEGAL_FORM = frozenset({"srl", "sa", "ii", "ltd", "llc", "inc", "gmbh", "corp", "co", "bv", "ou"})
+
+
+def _only_names_a_party(entry: Entry, result: ReadResult, words: str) -> bool:
+    """True for an expense read from a message that says only who and how much."""
+    if result.status != "entries" or entry.kind != "expense":
+        return False
+    if _WE_PAID.search(words) or _DIVIDEND.search(words) or _SALARY.search(words):
+        return False
+    tokens = (entry.description or "").split()
+    if not tokens:
+        return False
+    from app.pfa.own_moves import HOLDER_RE
+
+    if HOLDER_RE.match(normalize_text(entry.description)):
+        return True
+    return all(t[:1].isupper() or t.lower().strip(".") in _LEGAL_FORM for t in tokens)
+
+
+def _shared_question(result: ReadResult) -> str | None:
+    """Which of the shared reader's "is this a business operation?" questions was raised."""
+    if result.status != "unsure" or not result.question_ro:
+        return None
+    from app.pfa import reader as shared
+
+    for key in ("internal", *_SHARED_OUTSIDE):
+        if result.question_ro == shared._Q[key][0]:
+            return key
+    return None
 
 
 def invoice_issued(words: str) -> bool:
@@ -268,28 +403,113 @@ def _revenue(rules: MdRules, other: bool) -> ItpTreatment:
     )
 
 
+def _outside(rules: MdRules | None, source: str = "") -> ItpTreatment:
+    """Money that is not sales revenue (loan, own money, refund, interest): a note."""
+    if rules is not None:
+        base, other = rules.rule(P + "base"), rules.rule(P + "other_income")
+        source = (
+            other.legal_ref
+            if base.legal_ref in other.legal_ref
+            else (f"{base.legal_ref}; {other.legal_ref}")
+        )
+    return ItpTreatment(
+        category=CAT_OUTSIDE,
+        label_ro="nu este venit din vânzări: notă, nu schimbă impozitul unic",
+        label_en="not sales revenue: a note, does not change the single tax",
+        deductibility="none",
+        share=Decimal(0),
+        source=source,
+        needs_review=True,
+        reply_notes_ro=(_OUTSIDE_NOTE_RO,),
+        reply_notes_en=(_OUTSIDE_NOTE_EN,),
+    )
+
+
+def _is_outside(entry: Entry) -> bool:
+    return _OUTSIDE_MARK.search(normalize_text(entry.description or "")) is not None
+
+
+def _currency_note(treatment: Treatment, entry: Entry) -> Treatment:
+    """Say that lei were assumed when the message names no currency."""
+    if not entry.raw or _CURRENCY_WORD.search(entry.raw.lower()):
+        return treatment
+    if not hasattr(treatment, "reply_notes_ro"):
+        return treatment
+    return replace(
+        treatment,
+        reply_notes_ro=(*treatment.reply_notes_ro, CURRENCY_ASSUMED[0]),
+        reply_notes_en=(*treatment.reply_notes_en, CURRENCY_ASSUMED[1]),
+    )
+
+
+def _keep_currency_note(answered: Treatment, asked: Treatment) -> Treatment:
+    """An answer rewrites the short lines; the "lei were assumed" line stays."""
+    if CURRENCY_ASSUMED[0] not in getattr(asked, "reply_notes_ro", ()):
+        return answered
+    if CURRENCY_ASSUMED[0] in getattr(answered, "reply_notes_ro", ()):
+        return answered
+    return replace(
+        answered,
+        reply_notes_ro=(*answered.reply_notes_ro, CURRENCY_ASSUMED[0]),
+        reply_notes_en=(*answered.reply_notes_en, CURRENCY_ASSUMED[1]),
+    )
+
+
 def classify_income(entry: Entry, profile: Profile) -> Treatment | None:
-    """Money in: an invoice issued is revenue; anything else is asked with one tap."""
+    """Money in: an invoice issued is revenue; money for an invoice already recorded under
+    the number the message gives is its payment; anything else is asked with one tap."""
     if not has_year(profile.tax_year):
         return None
     rules = load_rules(profile.tax_year)
+    if _is_outside(entry):
+        return _currency_note(_outside(rules), entry)
     words = _words(entry)
     revenue = _revenue(rules, bool(_OTHER_ACTIVITY.search(words)))
     if invoice_issued(words):
-        return revenue
-    return replace(
+        return _currency_note(revenue, entry)
+    recorded = {number for number, category in profile.documents if category in REVENUE}
+    if entry.doc_number and entry.doc_number in recorded:
+        # "am încasat factura 12": invoice 12 is in the journal, so this is its payment.
+        paid = _paid(revenue)
+        number = entry.doc_number
+        return _currency_note(
+            replace(
+                paid,
+                reply_notes_ro=(
+                    f"Factura {number} este deja trecută ca venit; suma aceasta nu se mai adună.",
+                ),
+                reply_notes_en=(
+                    f"Invoice {number} is already recorded as revenue; this amount is not added.",
+                ),
+            ),
+            entry,
+        )
+    asked = replace(
         revenue, question_ro=Q_RECEIPT[0], question_en=Q_RECEIPT[1], choices=CHOICES_RECEIPT
     )
+    return _currency_note(asked, entry)
 
 
 def classify_expense(entry: Entry, profile: Profile, rules: MdRules) -> Treatment:
     """Money out: dividends apart, salaries and everything else as notes."""
+    return _currency_note(_expense(entry, profile, rules), entry)
+
+
+def profit_year(text: str) -> int | None:
+    """The year of the profit a dividend message names ("dividende din profitul 2026")."""
+    found = _PROFIT_YEAR.search(normalize_text(text or ""))
+    return int(found[1]) if found else None
+
+
+def _expense(entry: Entry, profile: Profile, rules: MdRules) -> Treatment:
+    if _is_outside(entry):
+        return _outside(rules)
     words = _words(entry)
     base = rules.rule(P + "base")
     if _DIVIDEND.search(words):
-        tax = dividend_tax(
-            rules, Dividend(entry.date or dt.date(profile.tax_year, 1, 1), entry.amount, "", None)
-        )
+        day = entry.date or dt.date(profile.tax_year, 1, 1)
+        tax = dividend_tax(rules, Dividend(day, entry.amount, "", profit_year(words)))
+        assumed = rules.rule(P + "dividend_assumptions")
         if tax.withholding is not None:
             ro = (
                 f"Impozit reținut la dividende: {_pct(tax.rate)}% = {_lei(tax.withholding)} lei, "
@@ -317,9 +537,9 @@ def classify_expense(entry: Entry, profile: Profile, rules: MdRules) -> Treatmen
             deductibility="none",
             share=Decimal(0),
             source=tax.legal_ref,
-            needs_review=tax.needs_review,
-            reply_notes_ro=(ro,),
-            reply_notes_en=(en,),
+            needs_review=True,
+            reply_notes_ro=(ro, f"⚠ De verificat: {_assumed_ro(assumed)}"),
+            reply_notes_en=(en, f"⚠ To be checked (de verificat): {_assumed_en(assumed)}"),
         )
     if _SALARY.search(words):
         covers = rules.rule(P + "covers")
@@ -351,13 +571,29 @@ def classify_expense(entry: Entry, profile: Profile, rules: MdRules) -> Treatmen
     )
 
 
-def apply_answer(treatment: Treatment, answer: str) -> Treatment:
-    """The tap on "factură nouă" / "încasarea unei facturi deja trecute"."""
+def _assumed_ro(rule: Rule) -> str:
+    return f"{rule.label_ro[0].lower()}{rule.label_ro[1:]} ({rule.legal_ref}). {rule.note_ro}"
+
+
+def _assumed_en(rule: Rule) -> str:
+    return f"{rule.label_en[0].lower()}{rule.label_en[1:]} ({rule.legal_ref}). {rule.note_en}"
+
+
+def apply_answer(treatment: Treatment, answer: str, rules: MdRules | None = None) -> Treatment:
+    """The tap on "factură nouă" / "încasarea unei facturi deja trecute" / "nu este venit"."""
     settled = replace(treatment, question_ro=None, question_en=None, needs_share=False)
     if hasattr(settled, "choices"):
         settled = replace(settled, choices=())
-    if answer != ANSWER_PAID or treatment.category not in REVENUE:
+    if treatment.category not in REVENUE:
         return settled
+    if answer == ANSWER_OUTSIDE:
+        return _keep_currency_note(_outside(rules, treatment.source), treatment)
+    if answer != ANSWER_PAID:
+        return settled
+    return _keep_currency_note(_paid(settled), treatment)
+
+
+def _paid(settled: Treatment) -> Treatment:
     return replace(
         settled,
         category=CAT_RECEIPT,
@@ -405,8 +641,8 @@ def employees_in(
 
 def build(records: Sequence[Record], year: int) -> ItpBook:
     revenue, other = [ZERO] * 12, [ZERO] * 12
-    receipts = salaries = payments = ZERO
-    count = 0
+    receipts = salaries = payments = outside = ZERO
+    count = outside_count = 0
     dividends: list[Dividend] = []
     first: tuple[int, int] | None = None
     for record in records:
@@ -416,7 +652,10 @@ def build(records: Sequence[Record], year: int) -> ItpBook:
             continue
         amount = round_lei(record.amount)
         index = record.date.month - 1
-        if record.kind == "income":
+        if record.category == CAT_OUTSIDE:
+            outside += amount
+            outside_count += 1
+        elif record.kind == "income":
             if record.category == CAT_RECEIPT:
                 receipts += amount
                 count += 1
@@ -425,19 +664,24 @@ def build(records: Sequence[Record], year: int) -> ItpBook:
             if record.category == CAT_REVENUE_OTHER:
                 other[index] += amount
         elif record.category == CAT_DIVIDEND:
-            found = _PROFIT_YEAR.search(normalize_text(record.description or ""))
-            dividends.append(
-                Dividend(
-                    record.date, amount, record.description or "", int(found[1]) if found else None
-                )
-            )
+            described = record.description or ""
+            dividends.append(Dividend(record.date, amount, described, profit_year(described)))
         elif record.category == CAT_SALARY:
             salaries += amount
         else:
             payments += amount
     dividends.sort(key=lambda item: item.date)
     return ItpBook(
-        tuple(revenue), tuple(other), receipts, count, tuple(dividends), salaries, payments, first
+        revenue=tuple(revenue),
+        revenue_other=tuple(other),
+        receipts=receipts,
+        receipts_count=count,
+        outside=outside,
+        outside_count=outside_count,
+        dividends=tuple(dividends),
+        salaries=salaries,
+        other_payments=payments,
+        first_period=first,
     )
 
 
@@ -533,7 +777,7 @@ def dividend_tax(rules: MdRules, dividend: Dividend) -> DividendTax:
             chosen.number,
             round_lei(dividend.amount * chosen.number),
             chosen.legal_ref,
-            chosen.needs_review,
+            True,  # the amount is taken as gross, paid to a resident individual
         )
     options = tuple(
         (rule.number, round_lei(dividend.amount * rule.number))
@@ -541,6 +785,22 @@ def dividend_tax(rules: MdRules, dividend: Dividend) -> DividendTax:
         if rule is not None and rule.number is not None
     )
     return DividendTax(dividend, None, None, new.legal_ref, True, options)
+
+
+def dividend_alternatives(
+    items: Sequence[DividendTax],
+) -> tuple[Decimal, tuple[tuple[Decimal, Decimal], ...]]:
+    """(withholding already known, ((rate, total withholding of the year at that rate), ...)).
+
+    Every alternative holds the known withholding plus the dividends whose profit year is
+    not known, taken at that rate."""
+    settled = sum((item.withholding for item in items if item.withholding is not None), ZERO)
+    undecided: dict[Decimal, Decimal] = {}
+    for item in items:
+        if item.withholding is None:
+            for value, amount in item.options:
+                undecided[value] = undecided.get(value, ZERO) + amount
+    return settled, tuple((value, settled + amount) for value, amount in sorted(undecided.items()))
 
 
 def month_name(year: int, month: int, lang: str) -> str:
@@ -681,39 +941,40 @@ def estimate(book, rules: MdRules, profile: Profile):
                 "plătit separat de societate",
                 label_en=f"Dividend withholding{f' ({rate_text})' if known else ''}, paid "
                 "separately by the company",
-                note_ro="nu se adună la impozitul unic",
-                note_en="never added to the single tax",
+                note_ro="nu se adună la impozitul unic; suma trecută luată ca brută, "
+                "persoană fizică rezidentă",
+                note_en="never added to the single tax; the amount recorded taken as gross, "
+                "a resident individual",
                 legal_ref="; ".join(dict.fromkeys(item.legal_ref for item in taxes_on_dividends)),
-                needs_review=any(item.needs_review for item in taxes_on_dividends),
+                needs_review=True,
             )
         )
         if not known:
-            options: dict[Decimal, Decimal] = {}
-            for item in taxes_on_dividends:
-                for value, amount in item.options or ((item.rate, item.withholding),):
-                    options[value] = options.get(value, ZERO) + amount
-            ro = " sau ".join(f"{_pct(v)}% = {_lei(a)} lei" for v, a in sorted(options.items()))
-            en = " or ".join(f"{_pct(v)}% = {_lei_en(a)} MDL" for v, a in sorted(options.items()))
+            settled, options = dividend_alternatives(taxes_on_dividends)
+            ro = " sau ".join(f"{_lei(a)} lei (la {_pct(v)}%)" for v, a in options)
+            en = " or ".join(f"{_lei_en(a)} MDL (at {_pct(v)}%)" for v, a in options)
+            if settled > 0:
+                ro += f"; ambele sume cuprind {_lei(settled)} lei de la dividendele cu cota știută"
+                en += f"; both amounts include {_lei_en(settled)} MDL on dividends whose rate is known"
             notes.append(
                 Note(
                     "dividend_profit_year",
-                    f"Impozitul reținut la dividende depinde de anul profitului distribuit: {ro}. "
-                    "Scrie anul în mesaj („dividende din profitul 2026 …”) ca să aleg cota.",
-                    f"The dividend withholding depends on the year of the profit distributed: "
-                    f'{en}. Write the year ("dividends from profit 2026 …") so the rate can '
-                    "be chosen.",
+                    "Impozitul reținut la dividende depinde de anul profitului distribuit. "
+                    f"Pe toate dividendele anului: {ro}. Scrie anul în mesaj („dividende din "
+                    "profitul 2026 …”) ca să aleg cota.",
+                    "The dividend withholding depends on the year of the profit distributed. "
+                    f'On all dividends of the year: {en}. Write the year ("dividends from '
+                    'profit 2026 …") so the rate can be chosen.',
                     new.legal_ref,
                 )
             )
+        assumed_rule = rules.rule(P + "dividend_assumptions")
         notes.append(
             Note(
                 "dividend_gross",
-                "Dividendele sunt luate la suma trecută de tine, ca sumă brută (înainte de "
-                "reținere).",
-                "Dividends are taken at the amount you recorded, as the gross amount (before "
-                "withholding).",
-                new.legal_ref,
-                review=False,
+                f"Dividende: {_assumed_ro(assumed_rule)}",
+                f"Dividends: {_assumed_en(assumed_rule)}",
+                assumed_rule.legal_ref,
             )
         )
 
@@ -752,6 +1013,20 @@ def estimate(book, rules: MdRules, profile: Profile):
                 counted.legal_ref,
             )
         )
+    if any(row.employees == 0 for row in rows):
+        founder = rules.rule(P + "founder_without_contract")
+        notes.append(
+            Note(
+                "headcount_zero",
+                "Cu 0 angajați minimul este 0 și se datorează doar cota din venit. De verificat "
+                "dacă ești administrator-fondator de SRL fără contract de muncă: nu este "
+                f"confirmat dacă te numeri la minim. {founder.note_ro}",
+                "With 0 employees the minimum is 0 and only the rate on revenue is due. To be "
+                "checked if you are the founder-administrator of an SRL without an employment "
+                f"contract: whether you count for the minimum is not confirmed. {founder.note_en}",
+                f"{counted.legal_ref}; {founder.legal_ref}",
+            )
+        )
     skipped = rows[0].month - 1 if rows else 0
     if rows and skipped and itp.first_period and itp.first_period[0] == year:
         until_ro, until_en = month_name(year, skipped, "ro"), month_name(year, skipped, "en")
@@ -774,11 +1049,13 @@ def estimate(book, rules: MdRules, profile: Profile):
     notes.append(
         Note(
             "company_books",
-            "Societatea își ține contabilitatea și depune singură IU17. Aici este o evidență "
-            "de lucru și o estimare; taxa de rezident a parcului și dividendele nu sunt în total.",
-            "The company keeps its own accounting and files the IU17 itself. This is a working "
-            "record and an estimate; the park resident fee and dividends are not in the total.",
-            rules.rule(P + "accounting").legal_ref,
+            "Societatea își ține contabilitatea și depune singură IU17 la Serviciul Fiscal de "
+            "Stat (SFS). Aici este o evidență de lucru și o estimare; taxa de rezident a "
+            "parcului și dividendele nu sunt în total.",
+            "The company keeps its own accounting and files the IU17 itself with the State Tax "
+            "Service (SFS). This is a working record and an estimate; the park resident fee "
+            "and dividends are not in the total.",
+            f"{rules.rule(P + 'accounting').legal_ref}; {rules.rule(P + 'filing_channel').legal_ref}",
             review=False,
         )
     )
@@ -805,6 +1082,22 @@ def estimate(book, rules: MdRules, profile: Profile):
                 f"{_lei_en(itp.receipts)} MDL: not added to revenue.",
                 base.legal_ref,
                 review=False,
+            )
+        )
+    if itp.outside_count:
+        other_income = rules.rule(P + "other_income")
+        one = itp.outside_count == 1
+        notes.append(
+            Note(
+                "outside_not_added",
+                f"{'O sumă' if one else f'{itp.outside_count} sume'} care nu "
+                f"{'este' if one else 'sunt'} venit din vânzări (împrumut, bani proprii, "
+                f"restituire, dobândă), {_lei(itp.outside)} lei: nu "
+                "intră în baza impozitului unic.",
+                f"{itp.outside_count} amount{'' if one else 's'} that "
+                f"{'is' if one else 'are'} not sales revenue (loan, own money, refund, "
+                f"interest), {_lei_en(itp.outside)} MDL: not in the single-tax base.",
+                f"{base.legal_ref}; {other_income.legal_ref}",
             )
         )
     if rows:
@@ -837,12 +1130,22 @@ def estimate(book, rules: MdRules, profile: Profile):
         notes.append(
             Note(
                 "fx",
-                f"{book.converted} înregistrări în valută au fost trecute în lei la cursul "
-                "oficial BNM din ziua facturii (data din mesaj). Regula este de verificat; la "
-                "o factură plătită în avans cursul poate fi cel din ziua avansului.",
-                f"{book.converted} foreign-currency records were converted to lei at the BNM "
-                "official rate of the invoice day (the date in the message). The rule is to be "
-                "checked; for a prepaid invoice the rate of the day of the advance may apply.",
+                (
+                    "O înregistrare în valută a fost trecută"
+                    if book.converted == 1
+                    else f"{book.converted} înregistrări în valută au fost trecute"
+                )
+                + " în lei la cursul oficial BNM din ziua facturii (data din mesaj). Regula "
+                "este de verificat; la o factură plătită în avans cursul poate fi cel din ziua "
+                "avansului.",
+                (
+                    "1 foreign-currency record was"
+                    if book.converted == 1
+                    else f"{book.converted} foreign-currency records were"
+                )
+                + " converted to lei at the BNM official rate of the invoice day (the date in "
+                "the message). The rule is to be checked; for a prepaid invoice the rate of "
+                "the day of the advance may apply.",
                 f"{fx.legal_ref}; {prepaid.label_ro}: neconfirmat",
             )
         )
@@ -943,8 +1246,8 @@ def deadlines(records: Sequence[Record], profile: Profile, today: dt.date) -> li
         taxes = year_books(year)
         row = next((item for item in taxes.itp_months if item.month == month), None)
         stamp = f"{month:02d}.{year}"
-        ro = f"Impozit unic pentru luna {stamp}: declarația IU17 și plata"
-        en = f"Single tax for month {stamp}: the IU17 return and payment"
+        ro = f"Impozit unic pentru luna {stamp}: declarația IU17 (la SFS) și plata"
+        en = f"Single tax for month {stamp}: the IU17 return (to SFS) and payment"
         amount = None
         if row is None:
             ro += " — nicio înregistrare pentru această lună"
@@ -966,7 +1269,12 @@ def deadlines(records: Sequence[Record], profile: Profile, today: dt.date) -> li
                 f". The 25th is a {weekday_name(due, 'en')}: the next working day is "
                 f"{weekday_name(working, 'en')}, {fmt_date_long(working, 'en')}"
             )
-        review = pay.needs_review or (row is not None and row.minimum is None)
+        if row is not None and row.employees == 0:
+            ro += "; cu 0 angajați, de verificat dacă administratorul-fondator fără contract se numără"
+            en += "; with 0 employees, check whether a founder-administrator without a contract counts"
+        ro += ". Sărbătorile legale nu sunt luate în calcul"
+        en += ". Public holidays are not taken into account"
+        review = pay.needs_review or (row is not None and row.minimum in (None, ZERO))
         out.append(Deadline(due, ro, en, pay.legal_ref, pay.confidence, review, amount))
 
     # Dividends paid: the withholding is declared and paid the month after.

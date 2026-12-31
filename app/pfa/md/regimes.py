@@ -90,7 +90,8 @@ REGIME_TABLE: tuple[tuple[str, str, str, str, str], ...] = (
             "puțin decât minimul pe angajat (CF Titlul X, art. 370). Trec venitul la data "
             "facturii, nu a încasării; salariile și cheltuielile le notez, dar nu schimbă "
             "impozitul; dividendele le țin separat. Societatea rezidentă își ține în continuare "
-            "contabilitatea și depune singură IU17: aici ai o evidență de lucru și o estimare. "
+            "contabilitatea și depune singură IU17 la Serviciul Fiscal de Stat (SFS): aici ai o "
+            "evidență de lucru și o estimare. "
             "Numărul de angajați îl schimbi cu /angajati 2 (sau /angajati 2026-03 2 pentru o "
             "lună). Termene: /scadente."
         ),
@@ -190,3 +191,77 @@ _IT_PARK_FX_EN = (
     "invoice the rate of the day of the advance may apply."
 )
 FX_NOTE_BY_REGIME = {"rezident_it_park": (_IT_PARK_FX_RO, _IT_PARK_FX_EN)}
+
+# Texts a regime words for itself: /ajutor ("help"), the reply to a message with nothing
+# to file ("not_understood") and the line after a headcount of zero ("zero_headcount").
+_IT_PARK_HELP_RO = (
+    "Scrie-mi o factură emisă (ex.: „am facturat 5000 EUR către Acme” sau „factura 12 către "
+    "Acme 30000 lei pe 15 martie”). La bani primiți („am primit 5000 EUR de la Acme”) te "
+    "întreb dacă este o factură nouă sau încasarea uneia deja trecute. Salariile, plățile și "
+    "dividendele („am plătit salariile 40000 lei”, „dividende 50000 lei”) le notez; nu schimbă "
+    "impozitul unic. Venit din afara activităților IT: adaugă „altă activitate”.\n\n"
+    "/registru – impozitul unic lună de lună (sau /registru 2026)\n"
+    "/scadente – termenele: IU17 la SFS până pe 25, taxa parcului\n"
+    "/angajati – numărul de angajați pentru minimul lunar (/angajati 2 sau /angajati 2026-03 2)\n"
+    "/export – jurnalul și tabelul pe luni, în Excel, PDF și CSV\n"
+    "/regim – schimbă regimul fiscal\n"
+    "/anuleaza – șterge ultima înregistrare\n"
+    "/sterge N – șterge înregistrarea nr. N\n"
+    "/nume Denumire – denumirea de pe registre\n"
+    "/abonament – abonament și plată\n"
+    "/datele_mele – toate datele tale, ca fișier\n"
+    "/sterge_cont – șterge contul și toate datele\n"
+    "/limba – schimbă limba (English)\n\n"
+    "Societatea își ține contabilitatea și depune singură IU17 la SFS; calculele de aici sunt "
+    "estimări și nu înlocuiesc contabilul."
+)
+_IT_PARK_HELP_EN = (
+    'Text me an invoice issued (e.g. "invoiced Acme 5000 EUR" or "invoice #12 to Acme 30000 '
+    'MDL on 15 March"). For money received ("received 5000 EUR from Acme") I ask whether it '
+    "is a new invoice or the payment of one already recorded. Salaries, payments and dividends "
+    '("paid salaries 40000 MDL", "dividends 50000 MDL") are noted; they do not change the '
+    'single tax. Revenue from outside the IT activities: add "other activity".\n\n'
+    "/registru – the single tax month by month (or /registru 2026)\n"
+    "/scadente – the dates: IU17 to SFS by the 25th, the park fee\n"
+    "/angajati – the number of employees for the monthly minimum (/angajati 2 or /angajati "
+    "2026-03 2)\n"
+    "/export – the journal and the monthly table as Excel, PDF and CSV\n"
+    "/regim – change the tax regime\n"
+    "/undo – remove the last record\n"
+    "/sterge N – remove record no. N\n"
+    "/nume Name – the name on the registers\n"
+    "/abonament – plan and payment\n"
+    "/datele_mele – all your data as a file\n"
+    "/sterge_cont – delete your account and all data\n"
+    "/limba – switch language (română)\n\n"
+    "The company keeps its own accounting and files the IU17 with SFS itself; the figures "
+    "here are estimates and do not replace the accountant."
+)
+_IT_PARK_NOT_UNDERSTOOD_RO = (
+    "N-am găsit aici o sumă de trecut în registru. Cât ai de plătit pe fiecare lună vezi cu "
+    "/registru, iar termenele cu /scadente. Ca să treci ceva, scrie de exemplu: „am facturat "
+    "5000 EUR către Acme” sau „am plătit salariile 40000 lei”. /ajutor"
+)
+_IT_PARK_NOT_UNDERSTOOD_EN = (
+    "I could not find an amount to file here. What is due for each month is in /registru and "
+    'the dates are in /scadente. To record something write, for example: "invoiced Acme 5000 '
+    'EUR" or "paid salaries 40000 MDL". /help'
+)
+_IT_PARK_ZERO_RO = (
+    "⚠ De verificat: cu 0 angajați minimul este 0. Dacă ești administrator-fondator de SRL "
+    "fără contract de muncă, nu este confirmat dacă te numeri la minim (CF art. 370 alin. "
+    "(2); practica SFS 37.39 vorbește doar de întreprinderea individuală). Întreabă contabilul."
+)
+_IT_PARK_ZERO_EN = (
+    "⚠ To be checked (de verificat): with 0 employees the minimum is 0. If you are the "
+    "founder-administrator of an SRL without an employment contract, whether you count for "
+    "the minimum is not confirmed (CF art. 370 alin. (2); SFS practice 37.39 speaks only of "
+    "an individual enterprise). Ask the accountant."
+)
+TEXTS_BY_REGIME = {
+    "rezident_it_park": {
+        "help": (_IT_PARK_HELP_RO, _IT_PARK_HELP_EN),
+        "not_understood": (_IT_PARK_NOT_UNDERSTOOD_RO, _IT_PARK_NOT_UNDERSTOOD_EN),
+        "zero_headcount": (_IT_PARK_ZERO_RO, _IT_PARK_ZERO_EN),
+    }
+}

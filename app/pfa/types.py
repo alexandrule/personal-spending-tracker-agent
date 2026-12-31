@@ -85,6 +85,10 @@ class Profile:
     # month under an employment contract, as stated by the user. ("2026-03", 2) holds
     # from March 2026 on; ("=2026-03", 3) holds for March 2026 only. Empty: never stated.
     headcount: tuple[tuple[str, int], ...] = ()
+    # (document number, category) of the user's other filed income records, where the
+    # caller gives them: a regime that asks whether money received pays an invoice already
+    # recorded uses it to skip the question when the message names that invoice.
+    documents: tuple[tuple[str, str], ...] = ()
     # The day the books are looked at. A regime that owes something for a month with no
     # records (a monthly minimum) uses it to stop at the current month. None: the whole
     # ``tax_year`` is shown.

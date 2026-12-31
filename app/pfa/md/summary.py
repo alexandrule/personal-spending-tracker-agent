@@ -130,9 +130,11 @@ def it_park_dividend_lines(taxes: MdTaxes, lang: str) -> list[str]:
     if not taxes.dividends:
         return []
     lines = [
-        "Dividends (outside the single tax, never added to it):"
+        "Dividends (outside the single tax, never added to it; the amount recorded is taken "
+        "as gross, paid to a resident individual):"
         if en
-        else "Dividende (în afara impozitului unic, nu se adună la el):"
+        else "Dividende (în afara impozitului unic, nu se adună la el; suma trecută este luată "
+        "ca brută, plătită unei persoane fizice rezidente):"
     ]
     for item in taxes.dividends:
         day = fmt_date_ro(item.dividend.date)
@@ -170,7 +172,10 @@ def year_summary_text(book: MdBook, taxes: MdTaxes, lang: str = "ro") -> str:
         else f"Moldova {taxes.year} · {label} — estimare, de verificat înainte de plată sau "
         "depunere"
     )
-    lines = [head] + [figure_line(figure, lang) for figure in taxes.figures]
+    # An IT Park resident's dividends have their own section below: not listed twice.
+    apart = ("dividends", "dividend_withholding") if taxes.dividends else ()
+    shown_figures = [figure for figure in taxes.figures if figure.key not in apart]
+    lines = [head] + [figure_line(figure, lang) for figure in shown_figures]
     if taxes.months:
         lines.append("Single tax by month:" if en else "Impozit unic pe luni:")
         for month in taxes.months[-4:]:

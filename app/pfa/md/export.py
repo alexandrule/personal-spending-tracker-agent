@@ -40,6 +40,18 @@ JOURNAL_COLUMNS = (
     "Plăți (lei) / Payments (MDL)",
     "Valută și curs BNM / Currency and BNM rate",
 )
+
+
+def journal_columns(journal: MdJournal) -> tuple[str, ...]:
+    """The journal's column headings; a regime may name the two amount columns itself."""
+    columns = list(JOURNAL_COLUMNS)
+    if journal.income_heading:
+        columns[6] = journal.income_heading
+    if journal.expense_heading:
+        columns[7] = journal.expense_heading
+    return tuple(columns)
+
+
 ESTIMATE_COLUMNS = (
     "Indicator",
     "Figure",
@@ -214,7 +226,7 @@ def export_csv(journal: MdJournal, holder_name: str = "", taxes: MdTaxes | None 
     points to check follow the journal."""
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
-    writer.writerow(JOURNAL_COLUMNS)
+    writer.writerow(journal_columns(journal))
     for row in journal.rows:
         writer.writerow(
             [
@@ -312,7 +324,7 @@ def export_xlsx(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: s
     sheet = workbook.active
     sheet.title = SHEET_JOURNAL
     row = header(sheet)
-    head(sheet, row, JOURNAL_COLUMNS)
+    head(sheet, row, journal_columns(journal))
     for item in journal.rows:
         row += 1
         sheet.cell(row=row, column=1, value=item.number)
@@ -512,7 +524,7 @@ def export_pdf(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: st
         ]
 
     story: list = heading(lines[0])
-    rows = [[p(name, cell_bold) for name in JOURNAL_COLUMNS]]
+    rows = [[p(name, cell_bold) for name in journal_columns(journal)]]
     for item in journal.rows:
         rows.append(
             [

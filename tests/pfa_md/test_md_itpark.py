@@ -400,13 +400,22 @@ def test_money_received_asks_one_tap_new_invoice_or_recorded_one(text: str) -> N
     assert entry.kind == "income"
     treatment = books.classify_income(entry, profile())
     assert treatment.question_ro and treatment.question_en
-    assert [choice[0] for choice in treatment.choices] == [itpark.ANSWER_NEW, itpark.ANSWER_PAID]
+    assert [choice[0] for choice in treatment.choices] == [
+        itpark.ANSWER_NEW,
+        itpark.ANSWER_PAID,
+        itpark.ANSWER_OUTSIDE,
+    ]
+    assert treatment.choices[2][1] == "Nu este venit (împrumut, bani proprii, restituire)"
+    assert treatment.choices[2][2] == "Not revenue (loan, own money, refund)"
     assert "Factură nouă (venit din vânzări)" == treatment.choices[0][1]
     assert "nu schimbă impozitul" in treatment.choices[1][1]
     new = books.apply_answer(treatment, itpark.ANSWER_NEW, profile=profile())
     assert new.category == itpark.CAT_REVENUE and new.question_ro is None and not new.choices
     paid = books.apply_answer(treatment, itpark.ANSWER_PAID, profile=profile())
     assert paid.category == itpark.CAT_RECEIPT and paid.question_ro is None
+    outside = books.apply_answer(treatment, itpark.ANSWER_OUTSIDE, profile=profile())
+    assert outside.category == itpark.CAT_OUTSIDE and outside.question_ro is None
+    assert outside.needs_review and "CF art. 369" in outside.source
 
 
 @pytest.mark.parametrize(
@@ -462,9 +471,14 @@ def test_other_regimes_and_romania_read_exactly_as_before() -> None:
     assert romania.csv_regimes == () and romania.fx_note_by_regime is None
 
 
-def test_a_gift_or_a_loan_keeps_the_shared_readers_question() -> None:
-    text = "am primit cadou 500 lei"
-    assert read(text) == read_message(text, TODAY, "MDL", "MDL")
+def test_a_wallet_name_and_an_amount_is_asked_not_filed_as_a_payment() -> None:
+    # The shared reader files "Payoneer 2000 USD" as an expense; for a resident it may be
+    # a client's payment, so the regime asks which way the money went.
+    text = "Payoneer 2000 USD"
+    shared = read_message(text, TODAY, "MDL", "MDL")
+    asked = read(text)
+    assert (asked.status, asked.ask) == ("unsure", "direction")
+    assert asked.entries == shared.entries and asked.question_ro == itpark.NAME_ONLY_Q[0]
 
 
 def test_expense_classification_uses_the_rules_of_the_year() -> None:
@@ -513,7 +527,9 @@ def test_summary_has_the_month_table_dividends_notes_and_points_to_check(lang: s
             "februarie: venit 20.000,00 · 7% = 1.400,00" in text and "(se aplică minimul)" in text
         )
         assert "Impozit unic, total pe lunile arătate: " in text
-        assert "Dividende (în afara impozitului unic, nu se adună la el):" in text
+        assert "Dividende (în afara impozitului unic, nu se adună la el; suma trecută este" in text
+        assert "luată ca brută, plătită unei persoane fizice rezidente):" in text
+        assert "depune singură IU17 la Serviciul Fiscal de Stat (SFS)" in text
         assert "15.06.2026: 50.000,00 lei → impozit reținut 6% = 3.000,00 lei" in text
         assert "Note care nu schimbă impozitul unic" in text
         assert "De verificat: " in text and "depune singură IU17" in text
@@ -521,7 +537,8 @@ def test_summary_has_the_month_table_dividends_notes_and_points_to_check(lang: s
         assert "Moldova 2026 · Moldova IT Park resident — an estimate" in text
         assert "January: revenue 150,000.00 · 7% = 10,500.00 · minimum 1 empl. = 5,220.00" in text
         assert "(the rate applies), by 25.02.2026" in text and "(the minimum applies)" in text
-        assert "Dividends (outside the single tax, never added to it):" in text
+        assert "Dividends (outside the single tax, never added to it; the amount recorded" in text
+        assert "with the State Tax Service (SFS)" in text
         assert "withholding 6% = 3,000.00 MDL" in text
         assert "To be checked (de verificat): " in text and "files the IU17 itself" in text
     for tag in ("[C1]", "[C2]", "UNCONFIRMED"):

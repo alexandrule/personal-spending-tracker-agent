@@ -15,7 +15,7 @@ import json
 import logging
 import traceback
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, Protocol
@@ -421,6 +421,12 @@ class PfaBotService:
             today=self._today(),
         )
 
+    def _regime_text(self, user: PfaUser, key: str) -> str | None:
+        """A text the user's regime words for itself ("help", "not_understood", ...)."""
+        by_regime = getattr(self._country(user), "texts_by_regime", None) or {}
+        own = (by_regime.get(user.regime) or {}).get(key)
+        return own[1 if user.language == "en" else 0] if own else None
+
     def _asks_employees(self, user: PfaUser) -> bool:
         """Whether the user's regime has a minimum per employee (it asks the headcount)."""
         by_regime = self._country(user).onboarding_by_regime or {}
@@ -466,8 +472,12 @@ class PfaBotService:
             return self._start(user, welcome=onboarding.is_first_question(user, self.core))
         if command in ("/ajutor", "/help"):
             text = t(lang, "help")
-            if user.onboarding_state == onboarding.STATE_DONE and self._asks_employees(user):
-                text += "\n" + t(lang, "help_employees")
+            if user.onboarding_state == onboarding.STATE_DONE:
+                own = self._regime_text(user, "help")
+                if own:
+                    text = own  # a regime's own help (a company owner is not a sole trader)
+                elif self._asks_employees(user):
+                    text += "\n" + t(lang, "help_employees")
             self._say(user, text)
             return "help"
         if command == "/limba":
@@ -631,7 +641,9 @@ class PfaBotService:
             return "employees_usage"
         count, month, only = parsed
         employees.store(user, count, month, only)
-        self._say(user, employees.set_text(lang, count, month, only))
+        text = employees.set_text(lang, count, month, only)
+        zero = self._regime_text(user, "zero_headcount") if count == 0 else None
+        self._say(user, f"{text}\n{zero}" if zero else text)
         return "employees_set"
 
     def _profile_command(self, user: PfaUser, argument: str) -> str:
@@ -904,7 +916,12 @@ class PfaBotService:
         if next_question is not None:
             self._say(user, *next_question)
             return "onboarding"
-        self._say(user, onboarding.done_text(user, self.core, self.config.trial_days))
+        text = onboarding.done_text(user, self.core, self.config.trial_days)
+        stated = employees.headcount(user)
+        zero = self._regime_text(user, "zero_headcount")
+        if zero and stated and all(count == 0 for _, count in stated):
+            text = f"{text}\n\n{zero}"
+        self._say(user, text)
         return "onboarding_done"
 
     def _delete_account(self, user: PfaUser) -> str:
@@ -959,6 +976,14 @@ class PfaBotService:
             classify_income = getattr(country, "classify_income", None)
             if classify_income is None:
                 return None
+            if record.doc_number:
+                # Lets the regime see that the invoice a receipt names is already filed.
+                filed = tuple(
+                    (other.doc_number, other.category or "")
+                    for other in self.records.list_active(user.id)
+                    if other.kind == "income" and other.doc_number and other.id != record.id
+                )
+                tax_profile = replace(tax_profile, documents=filed)
             return classify_income(to_core_entry(record), tax_profile)
         return country.classify(to_core_entry(record), tax_profile)
 
@@ -1132,7 +1157,10 @@ class PfaBotService:
             # generic reply.
             why = result.question_en if user.language == "en" else result.question_ro
             unread = result.status == "unsure" and not result.entries and why
-            self._say(user, why if unread else t(user.language, "not_understood"))
+            generic = self._regime_text(user, "not_understood") or t(
+                user.language, "not_understood"
+            )
+            self._say(user, why if unread else generic)
             return "not_an_entry"
         return await self._file(user, result, raw_text=text, source="text", document_id=None)
 

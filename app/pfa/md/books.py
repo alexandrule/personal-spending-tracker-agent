@@ -52,7 +52,6 @@ CAT_II_DOC = "md_ii_documentata"
 CAT_II_NO_DOC = "md_ii_fara_document"
 REGIME_IT_PARK = "rezident_it_park"
 CAT_IT_PARK = "md_itp_"  # prefix of every category of an IT Park resident's records
-CAT_IT_PARK_RECEIPT = "md_itp_incasare"  # money for an invoice already recorded
 CEILING_WARN = Decimal("0.80")  # product choice: warn at 80% and at 100% of a ceiling
 _PATENT = re.compile(r"\bpatent")
 
@@ -141,6 +140,9 @@ class MdJournal:
         "register for these regimes."
     )
     currency: str = "MDL"
+    # Headings of the two amount columns where the regime names them differently.
+    income_heading: str = ""
+    expense_heading: str = ""
 
 
 @dataclass(frozen=True)
@@ -321,7 +323,10 @@ def apply_answer(
     if treatment.category.startswith(CAT_IT_PARK):
         from app.pfa.md import itpark
 
-        return itpark.apply_answer(treatment, answer)
+        known = profile is not None and has_year(profile.tax_year)
+        return itpark.apply_answer(
+            treatment, answer, load_rules(profile.tax_year) if known else None
+        )
     answered = replace(treatment, question_ro=None, question_en=None, needs_share=False)
     if answer == "personal" or treatment.category != CAT_II_DOC:
         return replace(answered, deductibility="none", share=Decimal(0), cap_key=None)
@@ -400,10 +405,11 @@ def build_journal(records: Sequence[Record], year: int) -> MdJournal:
             nature = itpark.NATURE.get(record.category)
             if nature is not None:
                 explanation = f"[{nature[0]} / {nature[1]}] {explanation}".strip()
-            if record.category == CAT_IT_PARK_RECEIPT:
-                # Money for an invoice already in the journal: shown, never added again.
+            if record.category in itpark.NOT_ADDED:
+                # Money for an invoice already in the journal, or money that is not sales
+                # revenue: shown, added nowhere.
                 explanation += f" ({_lei(amount)} lei)"
-                amount = income = ZERO
+                amount = income = expense = ZERO
         original = ""
         if record.original_amount is not None and record.original_currency:
             original = f"{round_lei(record.original_amount)} {record.original_currency}"
@@ -441,18 +447,25 @@ def build_journal(records: Sequence[Record], year: int) -> MdJournal:
     )
     if not it_park:
         return journal
+    from app.pfa.md import itpark
+
     return replace(
         journal,
         title_ro="Jurnal de lucru: venituri din vânzări și plăți",
         title_en="Working journal: sales revenue and payments",
+        income_heading=itpark.JOURNAL_INCOME_HEADING,
+        expense_heading=itpark.JOURNAL_EXPENSE_HEADING,
         note_ro=(
             "Evidență de lucru, nu contabilitatea societății: rezidentul parcului IT își ține "
-            "contabilitatea completă și depune singur IU17. Veniturile sunt trecute la data "
-            "facturii."
+            "contabilitatea completă și depune singur IU17 la Serviciul Fiscal de Stat (SFS). "
+            "Veniturile sunt trecute la data facturii; încasările facturilor deja trecute sunt "
+            "arătate fără sumă în coloane."
         ),
         note_en=(
             "A working record, not the company's accounting: an IT park resident keeps full "
-            "accounting and files the IU17 itself. Revenue is entered at the invoice date."
+            "accounting and files the IU17 itself with the State Tax Service (SFS). Revenue "
+            "is entered at the invoice date; payments of invoices already recorded are shown "
+            "with no amount in the columns."
         ),
     )
 
@@ -481,7 +494,7 @@ def build_fiscal_register(records: Sequence[Record], profile: Profile) -> MdBook
                 for r in records
                 if r.date.year == year
                 and r.original_amount is not None
-                and r.category != CAT_IT_PARK_RECEIPT
+                and r.category not in itpark.NOT_ADDED
             ),
             has_rules=has_year(year),
             itp=itp,

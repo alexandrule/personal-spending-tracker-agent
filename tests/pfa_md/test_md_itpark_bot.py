@@ -167,6 +167,7 @@ async def test_an_invoice_is_revenue_and_its_payment_is_not_counted_again(bot: B
     assert [b["text"] for b in bot.telegram.last_buttons(ION)] == [
         "Factură nouă (venit din vânzări)",
         "Încasarea unei facturi deja trecute (nu schimbă impozitul)",
+        "Nu este venit (împrumut, bani proprii, restituire)",
         "Renunță",
     ]
     pending = records_of(bot, ION)[-1]
@@ -320,3 +321,38 @@ async def test_changing_to_the_regime_later_asks_the_headcount(bot: Bot) -> None
     assert "Câți angajați" in bot.telegram.last_text(ION)
     await bot.tap(ION, "ob:employees:3")
     assert user(bot, ION).employees == {"2026-12": 3}
+
+
+async def test_a_message_naming_only_a_company_and_an_amount_is_asked_not_filed(bot: Bot) -> None:
+    """"factura 16 Acme 2000 EUR" may be an invoice issued or a supplier's bill: filing it as
+    a payment would understate the month's base, so the bot asks which it is."""
+    await sign_up(bot, employees="0")
+    for text in ("factura 16 Acme 20000 lei", "Payoneer 20000 lei", "invoice 21 Globex 20000 MDL"):
+        response = await bot.text(ION, text)
+        assert response.action == "question", text
+        pending = records_of(bot, ION)[-1]
+        assert pending.status == "pending", text
+        assert taxes_of(bot).total == D("0.00"), text  # nothing counted while it is open
+        await bot.tap(ION, f"rc:{pending.seq}:no")
+    assert "factură emisă de tine" in itpark_question()
+
+    # What was bought, or who paid, settles it without a question.
+    for text in ("hosting 2000 lei invoice 77 card", "am plătit factura 5 Acme 900 lei"):
+        response = await bot.text(ION, text)
+        assert response.action == "saved", text
+    assert taxes_of(bot).total == D("0.00")
+
+    # Answered as money in, it becomes revenue and enters the month's base.
+    await bot.text(ION, "factura 16 Acme 20000 lei")
+    asked = records_of(bot, ION)[-1]
+    await bot.tap(ION, f"rc:{asked.seq}:inc")
+    followup = records_of(bot, ION)[-1]
+    if followup.status == "pending":  # new invoice, or the payment of one already recorded
+        await bot.tap(ION, f"rc:{followup.seq}:c0")
+    assert taxes_of(bot).total == D("1400.00")  # 7% × 20,000, no employees, no minimum
+
+
+def itpark_question() -> str:
+    from app.pfa.md import itpark
+
+    return itpark.NAME_ONLY_Q[0]
