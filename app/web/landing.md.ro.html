@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{product_name}}: evidența ta de freelancer din Moldova, ținută din Telegram</title>
+<meta name="description" content="Bot de Telegram pentru antreprenori independenți, societăți rezidente Moldova IT Park și alte forme de activitate din Republica Moldova. Scrii o încasare sau o cheltuială, în lei sau în valută, și vezi impozitul estimat și termenele. 14 zile gratuit, apoi abonament plătit în Telegram Stars.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ro_MD">
+<meta property="og:title" content="{{product_name}}: evidența ta de freelancer din Moldova, ținută din Telegram">
+<meta property="og:description" content="Scrii ce ai încasat sau ce ai cheltuit. Botul ține jurnalul, trece valuta în lei la cursul oficial al BNM și îți arată impozitul estimat.">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161c" media="(prefers-color-scheme: dark)">
+<link rel="alternate" hreflang="ro" href="/md">
+<link rel="alternate" hreflang="en" href="/md/en">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314574a'/%3E%3Cpath d='M9 11h14M9 16h14' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M10 22l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<a class="skip" href="#continut">Sari la conținut</a>
+
+<header class="wrap top">
+  <a class="brand" href="/md" aria-label="{{product_name}}, pagina principală">
+    <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="3.5" y="2.5" width="21" height="23" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    {{product_name}}
+  </a>
+  <div class="top-links">
+    <nav class="country" aria-label="Țara">
+      <a href="/">România</a>
+      <span aria-current="true">Moldova</span>
+    </nav>
+    <a class="lang" href="/md/en" hreflang="en" lang="en">English</a>
+  </div>
+</header>
+
+<main id="continut">
+
+  <section class="wrap hero" aria-labelledby="titlu">
+    <div>
+      <p class="eyebrow">Bot de Telegram pentru freelanceri și rezidenți IT Park din Republica Moldova</p>
+      <h1 id="titlu"><span>Scrii încasarea.</span> <span>Vezi impozitul estimat.</span></h1>
+      <p class="lead">Îi scrii botului ce ai încasat sau ce ai cheltuit, în română sau în engleză. El trece suma în jurnalul tău de încasări și plăți, o recalculează în lei la cursul oficial al Băncii Naționale a Moldovei când e în valută și îți arată impozitul estimat pentru forma ta de activitate.</p>
+      <div class="cta-row">
+        <a class="btn" href="{{bot_url}}" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.4 3.3 2.7 10.6c-.9.3-.9 1.5 0 1.8l4.6 1.5 1.8 5.7c.2.7 1.1.9 1.6.4l2.6-2.5 4.6 3.4c.6.4 1.4.1 1.6-.6L22.7 4.5c.2-.8-.6-1.5-1.3-1.2ZM9.7 13.7l8.1-5.3-6.4 6.6-.4 3.3-1.3-4.6Z"/></svg>
+          Deschide în Telegram
+        </a>
+        <p class="price-note"><strong>14 zile gratuit.</strong> Apoi {{price_stars}} Telegram Stars pe lună.</p>
+      </div>
+      <p class="audience">Pentru antreprenori independenți din Republica Moldova. Merge și pentru activitate independentă, patentă, întreprinzător individual sau fără formă înregistrată, când declari prin CET18. Ai o societate rezidentă Moldova IT Park? Botul îți arată impozitul unic al fiecărei luni. Lucrezi în România? <a href="/">Vezi pagina pentru România</a>.</p>
+    </div>
+
+    <div class="slip" role="group" aria-label="Exemplu: din mesaj în jurnal">
+      <p class="slip-label">Tu scrii</p>
+      <p class="typed">am primit 500 EUR de la Acme prin Payoneer</p>
+      <svg class="slip-arrow" viewBox="0 0 20 26" aria-hidden="true" focusable="false"><path d="M10 2v20M3 15l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <p class="slip-label">Botul trece în jurnal</p>
+      <dl class="entry">
+        <div><dt>Data</dt><dd>30.12.2026</dd></div>
+        <div><dt>Partener</dt><dd>Acme</dd></div>
+        <div><dt>Valută și curs BNM</dt><dd>500,00 EUR × 20,0250</dd></div>
+        <div><dt>Încasări</dt><dd>10.012,50 lei</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="cum">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">01</span>
+      <h2 id="cum">Cum funcționează</h2>
+    </div>
+    <div class="two-col">
+      <ol class="steps">
+        <li>
+          <h3>Spui țara și forma de activitate</h3>
+          <p>La pornire alegi Moldova și forma sub care lucrezi: antreprenor independent, activitate independentă, patentă, întreprinzător individual, fără formă înregistrată sau rezident Moldova IT Park. Dacă nu știi, botul îți descrie formele pe scurt. Nu îți recomandă una.</p>
+        </li>
+        <li>
+          <h3>Scrii încasarea sau cheltuiala</h3>
+          <p>În română sau în engleză, așa cum ai nota-o pentru tine. Merge și o poză cu bonul. „Lei” înseamnă lei moldovenești, iar sumele în valută sunt trecute în lei la cursul oficial al BNM. Când nu e sigur, botul te întreabă. Nu ghicește.</p>
+        </li>
+        <li>
+          <h3>Vezi impozitul și termenele</h3>
+          <p><span class="cmd">/registru</span> îți arată anul până azi, cu estimarea pentru forma ta. <span class="cmd">/scadente</span> îți arată următoarele termene.</p>
+        </li>
+      </ol>
+
+      <figure class="chat">
+        <div class="chat-bar" aria-hidden="true">
+          <span class="chat-avatar"><svg viewBox="0 0 28 28" focusable="false"><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span>
+            <span class="chat-name">{{product_name}}</span><br>
+            <span class="chat-sub">bot</span>
+          </span>
+        </div>
+        <ol class="chat-log">
+          <li class="msg me">
+            <span class="sr-only">Tu:</span>
+            <p>am primit 500 EUR de la Acme prin Payoneer</p>
+            <time>09:30</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">Botul:</span>
+            <p><strong>Trecut în registru:</strong> încasare <span class="num">10.012,50 lei</span> · 30.12.2026 · <span class="num">500,00 EUR × 20,0250</span> · nr. 1</p>
+            <p class="fine">Curs oficial BNM din ziua operațiunii. Temei: CF art. 21 alin. (4) ⚠ de verificat</p>
+            <time>09:30</time>
+          </li>
+          <li class="msg me">
+            <span class="sr-only">Tu:</span>
+            <p>/registru</p>
+            <time>09:31</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">Botul:</span>
+            <p><strong>Moldova 2026 · Antreprenor independent (freelancer)</strong> — estimare, de verificat înainte de plată sau depunere</p>
+            <p>Venit brut încasat: <span class="num">10.012,50 lei</span></p>
+            <p>Impozit unic, de la începutul anului: <span class="num">1.501,88 lei</span> (15% din venitul brut)</p>
+            <p>Rămas până la plafonul de <span class="num">1.200.000,00 lei</span>: <span class="num">1.189.987,50 lei</span></p>
+            <p>decembrie 2026: venit <span class="num">10.012,50 lei</span> → impozit <span class="num">1.501,88 lei</span>, de plătit până la 25 ianuarie 2027</p>
+            <p class="fine">Estimare: impozitul îl calculează SFS și îl comunică prin avizul de plată. Suma din aviz este cea care contează.</p>
+            <time>09:31</time>
+          </li>
+          <li class="msg me">
+            <span class="sr-only">Tu:</span>
+            <p>/export</p>
+            <time>09:32</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">Botul:</span>
+            <div class="file">
+              <span class="file-ico" aria-hidden="true"><svg viewBox="0 0 20 20" focusable="false"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 17h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span><span class="file-name">registre-2026.xlsx</span><br><span class="file-meta">Excel</span></span>
+            </div>
+            <div class="file">
+              <span class="file-ico" aria-hidden="true"><svg viewBox="0 0 20 20" focusable="false"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 17h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span><span class="file-name">registre-2026.pdf</span><br><span class="file-meta">PDF</span></span>
+            </div>
+            <time>09:32</time>
+          </li>
+        </ol>
+        <figcaption class="caption">Exemplu ilustrativ de conversație cu botul, prescurtat. Cursul de schimb din exemplu este orientativ.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="primesti">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">02</span>
+      <h2 id="primesti">Ce primești</h2>
+    </div>
+    <div class="two-col">
+      <ul class="gets">
+        <li>
+          <h3>Impozitul unic, lună de lună</h3>
+          <p>Pentru antreprenorul independent, <span class="cmd">/registru</span> arată impozitul unic pe fiecare lună și de la începutul anului, cât a rămas până la plafonul de venit și până când se plătește. Cheltuielile sunt notate, dar nu schimbă impozitul.</p>
+        </li>
+        <li>
+          <h3>Pentru rezidenții Moldova IT Park</h3>
+          <p>Treci facturile emise și numărul de angajați. <span class="cmd">/registru</span> arată, pentru fiecare lună, 7% din venitul din vânzări față de minimul pe angajat, care dintre ele se aplică și până când se plătește. O încasare pentru o factură deja trecută nu se numără a doua oară, iar dividendele sunt ținute separat.</p>
+        </li>
+        <li>
+          <h3>Pentru celelalte forme, o estimare cu limitele spuse</h3>
+          <p>Botul estimează impozitul pe venit și sumele fixe CNAS și AOAM pe care le poate confirma. O cifră pe care nu o poate confirma apare ca „necalculat: cifră neconfirmată”. Nu o ghicește.</p>
+        </li>
+        <li>
+          <h3>Jurnal, termene și export</h3>
+          <p><span class="cmd">/scadente</span> îți arată termenele. <span class="cmd">/export</span> îți trimite jurnalul și estimarea în Excel și PDF. Jurnalul este o evidență de lucru, nu un formular oficial.</p>
+        </li>
+      </ul>
+
+      <figure class="ledger">
+        <div class="ledger-title">Jurnal de încasări și plăți</div>
+        <div class="ledger-scroll">
+          <table>
+            <thead>
+              <tr><th scope="col">Data</th><th scope="col" class="doc-col">Document</th><th scope="col">Explicație</th><th scope="col" class="n">Încasări</th><th scope="col" class="n">Plăți</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="d">30.12</td><td class="doc-col"></td><td>Încasare Acme, 500,00 EUR × 20,0250</td><td class="n">10.012,50</td><td class="n"></td></tr>
+              <tr><td class="d">30.12</td><td class="doc-col">Factură 7</td><td>Încasare Studio SRL<span class="doc-inline">Factură 7</span></td><td class="n">9.500,00</td><td class="n"></td></tr>
+              <tr><td class="d">30.12</td><td class="doc-col">Factură 77</td><td>Hosting, 20,00 USD × 18,7518<span class="doc-inline">Factură 77</span></td><td class="n"></td><td class="n">375,04</td></tr>
+            </tbody>
+            <tfoot>
+              <tr><td>Total</td><td class="doc-col"></td><td></td><td class="n">19.512,50</td><td class="n">375,04</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <figcaption class="caption">Extras ilustrativ. Sumele sunt în lei moldovenești.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="pret">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">03</span>
+      <h2 id="pret">Preț și limite</h2>
+    </div>
+    <div class="two-col">
+      <div class="price">
+        <p class="price-free">14 zile gratuit, apoi</p>
+        <p class="price-big">{{price_stars}} <small>Telegram Stars pe lună</small></p>
+        <p>Abonamentul se plătește direct în Telegram, în Telegram Stars. Datele cardului nu ajung la noi.</p>
+        <p class="compare">Botul nu face munca unui contabil. Îți ține evidența la zi și îți arată o estimare.</p>
+        <a class="btn" href="{{bot_url}}" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.4 3.3 2.7 10.6c-.9.3-.9 1.5 0 1.8l4.6 1.5 1.8 5.7c.2.7 1.1.9 1.6.4l2.6-2.5 4.6 3.4c.6.4 1.4.1 1.6-.6L22.7 4.5c.2-.8-.6-1.5-1.3-1.2ZM9.7 13.7l8.1-5.3-6.4 6.6-.4 3.3-1.3-4.6Z"/></svg>
+          Deschide în Telegram
+        </a>
+      </div>
+
+      <div class="limits">
+        <h3>Ce nu este</h3>
+        <ul>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Nu este contabil și nici consultant fiscal. Ce îți arată este o estimare, nu un sfat fiscal.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Nu plătește și nu depune nimic în locul tău. Verifică cifrele înainte să plătești sau să depui o declarație.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Pentru antreprenorul independent, impozitul îl calculează SFS. Suma din avizul de plată este cea care contează.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Pentru un rezident Moldova IT Park, botul nu ține contabilitatea societății și nu depune IU17. Societatea le face în continuare ea însăși.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Regulile marcate „de verificat” nu sunt încă confirmate. Cifrele pe care botul nu le are nu intră în niciun calcul.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Nu citește încă mesaje în rusă.</span>
+          </li>
+        </ul>
+
+        <h3>Datele rămân ale tale</h3>
+        <ul>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Le exporți oricând cu <span class="cmd">/datele_mele</span>.</span>
+          </li>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Îți ștergi contul oricând cu <span class="cmd">/sterge_cont</span>.</span>
+          </li>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Amândouă merg și după ce se termină perioada de probă.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap foot">
+  <p>{{product_name}} este un bot de Telegram pentru evidența încasărilor și plăților din activitatea ta în Republica Moldova. Nu ține loc de contabil sau de consultant fiscal.</p>
+  <nav aria-label="Legal">
+    <a href="/confidentialitate">Confidențialitate</a>
+    <a href="/termeni">Termeni</a>
+    <a href="/md/en" hreflang="en" lang="en">English</a>
+  </nav>
+  <nav class="country" aria-label="Alege țara">
+    <span class="country-label">Țara:</span>
+    <a href="/">România</a>
+    <span aria-current="true">Republica Moldova</span>
+  </nav>
+</footer>
+</body>
+</html>

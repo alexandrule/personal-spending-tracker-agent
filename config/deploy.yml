@@ -39,6 +39,23 @@ env:
     CORS_ORIGINS: https://api.yourdomain.com
     RATE_LIMIT_ENABLED: "true"
     RATE_LIMIT_PER_MINUTE: "60"
+    # Public PFA bookkeeping bot (separate Telegram bot; off while its token is empty).
+    PFA_STORAGE_DIR: /app/data/pfa
+    PFA_MAX_FILE_MB: "10"
+    PFA_TRIAL_DAYS: "14"
+    PFA_PRICE_STARS: "600"
+    PFA_RATE_LIMIT_PER_MINUTE: "30"
+    # Bot username (without @) used by the landing pages for the "open in Telegram" link.
+    PFA_BOT_USERNAME: ""
+    # Optional second way to pay, shown as a button; empty hides it.
+    PFA_PAYMENT_LINK_URL: ""
+    # Optional vision model for receipts Tesseract cannot read (OpenAI-compatible API).
+    # Leave empty to keep receipt photos on this server only.
+    PFA_VISION_BASE_URL: ""
+    PFA_VISION_MODEL: ""
+    # Optional folder with DejaVuSans.ttf / DejaVuSans-Bold.ttf for the PDF export; the
+    # image installs fonts-dejavu-core, so this is normally left empty.
+    PFA_PDF_FONT_DIR: ""
   secret:
     - API_KEY
     - DATABASE_URL
@@ -46,6 +63,13 @@ env:
     - TELEGRAM_BOT_TOKEN
     - TELEGRAM_WEBHOOK_SECRET
     - TELEGRAM_ALLOWED_CHAT_IDS
+    - PFA_TELEGRAM_BOT_TOKEN
+    - PFA_TELEGRAM_WEBHOOK_SECRET
+    - PFA_VISION_API_KEY
+
+# Receipt photos and PDFs of the public bot's users must survive deploys.
+volumes:
+  - pfa-data:/app/data/pfa
 
 accessories:
   postgres:

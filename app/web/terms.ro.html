@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Termeni de utilizare · {{product_name}}</title>
+<meta name="description" content="Ce face și ce nu face serviciul, prețul și regulile de folosire.">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161c" media="(prefers-color-scheme: dark)">
+<link rel="alternate" hreflang="ro" href="/termeni">
+<link rel="alternate" hreflang="en" href="/terms">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314574a'/%3E%3Cpath d='M9 11h14M9 16h14' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M10 22l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<a class="skip" href="#doc">Sari la conținut</a>
+
+<header class="wrap top">
+  <a class="brand" href="/" aria-label="{{product_name}}, pagina principală">
+    <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="3.5" y="2.5" width="21" height="23" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    {{product_name}}
+  </a>
+  <a class="lang" href="/terms" hreflang="en" lang="en">English</a>
+</header>
+
+<main id="doc" class="wrap legal">
+<!-- DRAFT: to be reviewed by a lawyer before launch. The visible notice below is controlled by
+     SHOW_LEGAL_DRAFT_NOTICE in app/api/routes/web.py. Every [BRACKETED] field must be filled in. -->
+{{draft_notice}}
+<h1>Termeni de utilizare</h1>
+<p class="updated">Ultima actualizare: <mark class="ph">[DATA ULTIMEI ACTUALIZĂRI]</mark></p>
+
+<div class="summary">
+  <p><strong>Pe scurt</strong></p>
+  <ul>
+    <li>Botul îți ține registrele din ce îi trimiți. Nu este contabil și nu depune declarații.</li>
+    <li>14 zile gratuit, apoi 49 lei pe lună.</li>
+    <li>În Republica Moldova: 14 zile gratuit, apoi {{price_stars}} Telegram Stars pe lună.</li>
+    <li>Pleci oricând și îți iei datele cu tine.</li>
+  </ul>
+</div>
+
+<h2>1. Cine suntem</h2>
+<p>Serviciul {{product_name}} este oferit de <mark class="ph">[NUMELE OPERATORULUI]</mark>, <mark class="ph">[FORMA JURIDICĂ ȘI CUI]</mark>, cu sediul la <mark class="ph">[ADRESA OPERATORULUI]</mark>. Ne poți scrie la <mark class="ph">[E-MAIL DE CONTACT]</mark>.</p>
+<p>Serviciul este oferit utilizatorilor din România și din Republica Moldova. Pe pagina pentru Republica Moldova, botul apare sub numele „{{product_name_md}}”.</p>
+<p>Când folosești botul, accepți acești termeni. Dacă nu ești de acord cu ei, te rugăm să nu îl folosești.</p>
+
+<h2>2. Ce face serviciul</h2>
+<ul>
+  <li>Primește cheltuielile și încasările pe care i le scrii sau le fotografiezi în Telegram.</li>
+  <li>Le trece în Registrul-jurnal de încasări și plăți și le socotește în Registrul de evidență fiscală, cu partea deductibilă și temeiul legal.</li>
+  <li>Când nu este sigur, de exemplu dacă o cheltuială e pentru activitate sau personală ori dacă suma nu e clară, te întreabă.</li>
+  <li><span class="cmd">/registru</span> îți arată anul până azi: venituri, cheltuieli deductibile, venit net și o estimare pentru impozitul pe venit, CAS și CASS.</li>
+  <li><span class="cmd">/export</span> îți trimite registrele în Excel și PDF.</li>
+</ul>
+
+<h2>3. Ce nu face</h2>
+<ul>
+  <li>Nu este un serviciu de contabilitate și nici de consultanță fiscală.</li>
+  <li>Nu depune Declarația Unică și nicio altă declarație în locul tău.</li>
+  <li>Impozitul, CAS și CASS afișate sunt estimări. Verifică-le înainte să depui declarația, singur sau cu un contabil.</li>
+</ul>
+<p>Tu răspunzi de datele pe care le trimiți botului și de declarațiile pe care le depui. Botul nu ține loc de arhivă: păstrează facturile și bonurile originale, așa cum cere legea.</p>
+
+<h2>4. Cine îl poate folosi</h2>
+<p>Serviciul este pentru persoane de cel puțin 18 ani care desfășoară în România o activitate independentă impozitată în sistem real, de exemplu ca PFA. Îl pot folosi și persoanele de cel puțin 18 ani care lucrează în Republica Moldova ca antreprenor independent, în activitate independentă, pe bază de patentă, ca întreprinzător individual ori fără formă înregistrată, precum și cele care țin evidența unei societăți rezidente Moldova IT Park. Ai nevoie de un cont de Telegram.</p>
+
+<h2>5. Perioada de probă și prețul</h2>
+<ul>
+  <li>Primele 14 zile sunt gratuite.</li>
+  <li>După aceea, serviciul costă 49 lei pe lună.</li>
+  <li>Plata se face în Telegram, prin sistemul de plăți al Telegram. Noi nu primim datele cardului tău.</li>
+  <li>Reînnoire, renunțare și rambursare: <mark class="ph">[REGULA DE REÎNNOIRE ȘI RAMBURSARE]</mark>.</li>
+  <li>Dacă schimbăm prețul, te anunțăm în bot cu cel puțin 30 de zile înainte.</li>
+</ul>
+<p>Dacă perioada de probă se termină și nu plătești, îți poți exporta și șterge datele în continuare.</p>
+
+<h2>6. Datele tale</h2>
+<p>Înregistrările sunt ale tale. Le exporți oricând cu <span class="cmd">/datele_mele</span> și îți ștergi contul oricând cu <span class="cmd">/sterge_cont</span>. Cum prelucrăm datele scrie în <a href="/confidentialitate">Politica de confidențialitate</a>.</p>
+
+<h2>7. Folosirea corectă</h2>
+<ul>
+  <li>Trimite doar documente pe care ai dreptul să le folosești.</li>
+  <li>Nu încerca să strici serviciul, să îl supraîncarci sau să ajungi la datele altor persoane.</li>
+</ul>
+<p>Dacă încalci aceste reguli, îți putem suspenda contul. Te anunțăm în bot și îți poți exporta datele.</p>
+
+<h2>8. Disponibilitate</h2>
+<p>Ne străduim ca botul să meargă tot timpul, dar pot apărea întreruperi sau erori. Îți recomandăm să îți exporți registrele din când în când.</p>
+
+<h2>9. Răspundere</h2>
+<p>Răspundem pentru serviciul pe care îl oferim, în limitele legii. Nu răspundem pentru impozite, dobânzi, penalități sau alte sume care apar din declarații depuse fără ca cifrele să fie verificate.</p>
+<p>Nimic din acești termeni nu îți restrânge drepturile pe care legea nu permite să fie restrânse.</p>
+
+<h2>10. Încetare</h2>
+<p>Poți renunța oricând: îți ștergi contul cu <span class="cmd">/sterge_cont</span>. Dacă oprim serviciul, te anunțăm în bot din timp, ca să îți poți exporta datele.</p>
+
+<h2>11. Schimbări ale termenilor</h2>
+<p>Dacă schimbăm acești termeni, te anunțăm în bot înainte ca schimbarea să se aplice. Dacă nu ești de acord, poți renunța la serviciu.</p>
+
+<h2>12. Legea aplicabilă</h2>
+<p>Acești termeni sunt guvernați de legea română. Neînțelegerile pe care nu le rezolvăm împreună ajung la instanțele competente din România.</p>
+
+<h2>13. Utilizatorii din Republica Moldova</h2>
+{{md_draft_notice}}
+<p>Pentru utilizatorii din Republica Moldova, termenii de mai sus se aplică împreună cu regulile de aici.</p>
+<ul>
+  <li><strong>Ce face serviciul.</strong> Ține un jurnal de încasări și plăți din ce îi trimiți. Jurnalul este o evidență de lucru, nu un formular oficial. Sumele în valută sunt trecute în lei moldovenești la cursul oficial al Băncii Naționale a Moldovei. <span class="cmd">/registru</span> arată o estimare după forma de activitate aleasă, iar <span class="cmd">/scadente</span> arată termenele.</li>
+  <li><strong>Ce nu face.</strong> Nu depune nicio declarație și nu plătește nimic în locul tău. Pentru antreprenorul independent, impozitul îl calculează Serviciul Fiscal de Stat (SFS): suma din avizul de plată este cea care contează. Pentru o societate rezidentă Moldova IT Park, serviciul nu ține contabilitatea societății și nu depune IU17. Regulile marcate „de verificat” nu sunt încă confirmate, iar cifrele pe care botul nu le are nu intră în niciun calcul. Verifică estimarea înainte să plătești sau să depui o declarație.</li>
+  <li><strong>Prețul.</strong> Primele 14 zile sunt gratuite. După aceea, abonamentul se plătește în Telegram Stars: {{price_stars}} Stars pe lună. Prețul de la punctul 5 este în lei românești și privește utilizatorii din România.</li>
+  <li><strong>Legea aplicabilă.</strong> Dacă folosești serviciul în calitate de consumator, punctul 12 nu îți ia protecția pe care ți-o dau normele imperative ale legii din Republica Moldova.</li>
+</ul>
+
+<h2>14. Contact</h2>
+<p><mark class="ph">[NUMELE OPERATORULUI]</mark>, <mark class="ph">[ADRESA OPERATORULUI]</mark>, <mark class="ph">[E-MAIL DE CONTACT]</mark>.</p>
+</main>
+
+<footer class="wrap foot">
+  <p>{{product_name}} este un bot de Telegram pentru evidența activităților independente din România și din Republica Moldova. Nu ține loc de contabil sau de consultant fiscal.</p>
+  <nav aria-label="Legal">
+    <a href="/">Înapoi la pagina principală</a>
+    <a href="/md">Pagina pentru Republica Moldova</a>
+    <a href="/confidentialitate">Confidențialitate</a>
+    <a href="/termeni">Termeni</a>
+  </nav>
+</footer>
+</body>
+</html>
