@@ -20,8 +20,24 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-false}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-60}
+      # Public freelancer bot (off while its token is empty).
+      PFA_TELEGRAM_BOT_TOKEN: ${PFA_TELEGRAM_BOT_TOKEN:-}
+      PFA_TELEGRAM_WEBHOOK_SECRET: ${PFA_TELEGRAM_WEBHOOK_SECRET:-}
+      PFA_STORAGE_DIR: /app/data/pfa
+      PFA_MAX_FILE_MB: ${PFA_MAX_FILE_MB:-10}
+      PFA_TRIAL_DAYS: ${PFA_TRIAL_DAYS:-14}
+      PFA_PRICE_STARS: ${PFA_PRICE_STARS:-600}
+      PFA_PAYMENT_LINK_URL: ${PFA_PAYMENT_LINK_URL:-}
+      PFA_RATE_LIMIT_PER_MINUTE: ${PFA_RATE_LIMIT_PER_MINUTE:-30}
+      PFA_BOT_USERNAME: ${PFA_BOT_USERNAME:-}
+      PFA_VISION_BASE_URL: ${PFA_VISION_BASE_URL:-}
+      PFA_VISION_API_KEY: ${PFA_VISION_API_KEY:-}
+      PFA_VISION_MODEL: ${PFA_VISION_MODEL:-}
     ports:
       - "8000:8000"
+    volumes:
+      # Receipt photos and PDFs of the public bot's users.
+      - pfa_data:/app/data/pfa
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,3 +60,4 @@ services:
 
 volumes:
   postgres_data:
+  pfa_data:
