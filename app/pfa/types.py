@@ -55,6 +55,10 @@ class ReadResult:
     entries: tuple[Entry, ...] = ()
     question_ro: str | None = None
     question_en: str | None = None
+    # "direction": the reader cannot tell whether money came in or went out. The caller
+    # must ask with one-tap answers (business income / payment / not a business operation)
+    # and must not use the ``kind`` of the best guess.
+    ask: str | None = None
 
 
 @dataclass(frozen=True)

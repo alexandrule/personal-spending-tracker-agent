@@ -22,6 +22,7 @@ def year_summary_text(register: FiscalRegister, taxes: TaxEstimate, lang: str = 
     flags = len(taxes.flags)
     review = register.review_amounts
     pending = register.pending_caps
+    held = register.held_back
     if english:
         lines = [
             f"Books {register.year} — an estimate, check before filing",
@@ -67,6 +68,14 @@ def year_summary_text(register: FiscalRegister, taxes: TaxEstimate, lang: str = 
                 lines.append(
                     f"• {len(review) - MAX_REVIEW_LINES} more: {lei(rest)} (see the export)"
                 )
+        if held:
+            lines.append("To check (de verificat) — deduction held back, nothing deducted yet:")
+            for item in held[:MAX_REVIEW_LINES]:
+                what = (item.description or "?")[:40]
+                lines.append(f"• no. {item.record_id} · {what}: {lei(item.amount)}")
+            if len(held) > MAX_REVIEW_LINES:
+                rest = sum((item.amount for item in held[MAX_REVIEW_LINES:]), 0)
+                lines.append(f"• {len(held) - MAX_REVIEW_LINES} more: {lei(rest)}")
         if flags:
             lines.append(f"To check (de verificat): {flags} points, listed in the export.")
     else:
@@ -114,6 +123,14 @@ def year_summary_text(register: FiscalRegister, taxes: TaxEstimate, lang: str = 
                 lines.append(
                     f"• încă {len(review) - MAX_REVIEW_LINES}: {lei(rest)} (vezi exportul)"
                 )
+        if held:
+            lines.append("De verificat — deducere reținută, nimic dedus deocamdată:")
+            for item in held[:MAX_REVIEW_LINES]:
+                what = (item.description or "?")[:40]
+                lines.append(f"• nr. {item.record_id} · {what}: {lei(item.amount)}")
+            if len(held) > MAX_REVIEW_LINES:
+                rest = sum((item.amount for item in held[MAX_REVIEW_LINES:]), 0)
+                lines.append(f"• încă {len(held) - MAX_REVIEW_LINES}: {lei(rest)}")
         if flags:
             lines.append(f"De verificat: {flags} puncte, detaliate în export.")
     text = "\n".join(lines)

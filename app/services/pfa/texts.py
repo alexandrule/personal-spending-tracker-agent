@@ -218,6 +218,23 @@ TEXTS: dict[str, dict[str, str]] = {
         "/plata N numerar.",
         "en": "Records with an assumed \"bank\" payment: {n}. Fix with /plata N cash.",
     },
+    "instalment": {"ro": "Rată credit", "en": "Loan instalment"},
+    "principal_only": {"ro": "principal, fără dobândă", "en": "principal, without interest"},
+    "interest_part": {"ro": "Dobândă credit (din rată)", "en": "Loan interest (from the instalment)"},
+    "ask_direction_default": {
+        "ro": "Nu sunt sigur dacă banii au intrat sau au ieșit. Ce este suma aceasta?",
+        "en": "I am not sure whether this money came in or went out. What is this amount?",
+    },
+    "btn_dir_income": {"ro": "Încasare din activitate", "en": "Income from the business"},
+    "btn_dir_expense": {"ro": "Plată (cheltuială)", "en": "Payment (expense)"},
+    "btn_dir_none": {
+        "ro": "Nu e o operațiune a activității (bani proprii, transfer, împrumut)",
+        "en": "Not a business operation (own money, transfer, loan)",
+    },
+    "not_operation": {
+        "ro": "Nu am trecut nr. {n} în registru: nu este o operațiune a activității.",
+        "en": "I did not file no. {n}: it is not an operation of the business.",
+    },
     "btn_confirm": {"ro": "Da, trece în registru", "en": "Yes, file it"},
     "btn_cancel": {"ro": "Renunță", "en": "Cancel"},
     "btn_use_full": {"ro": "100% activitate", "en": "100% business"},

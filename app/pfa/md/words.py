@@ -51,7 +51,11 @@ PROVIDERS = {
 }
 _PROVIDER = re.compile(r"\b(" + "|".join(re.escape(name) for name in PROVIDERS) + r")\b", _FLAGS)
 _FROM = re.compile(r"\b(?:de la|din partea|from)\s+\S", _FLAGS)
-_CLIENT = re.compile(r"\b(?:client\w*|customer\w*|comand\w+|proiect\w*|project\w*)\b", _FLAGS)
+_CLIENT = re.compile(
+    r"\b(?:client\w*|customer\w*|comand\w+|proiect\w*|project\w*|firm[aăe]\w*|compani\w+"
+    r"|company)\b",
+    _FLAGS,
+)
 _RECEIVED = re.compile(
     r"\b(?:am primit|primit|mi[- ]au intrat|mi[- ]a intrat|au intrat|a intrat|[iî]ncasat\w*|"
     r"received|got|incoming)\b",
@@ -137,7 +141,8 @@ def read(text: str, today: date, default_currency: str, base_reader: Reader) -> 
         return result
     as_income = replace(entry, kind="income", description=_describe(entry, provider))
     sure = from_someone and (received or bool(_CLIENT.search(prepared)))
-    if sure and (result.status == "entries" or entry.kind == "income"):
+    settled = result.status == "entries" or entry.kind == "income" or result.ask == "direction"
+    if sure and settled:
         return ReadResult(status="entries", entries=(as_income,))
     return ReadResult(
         status="unsure",

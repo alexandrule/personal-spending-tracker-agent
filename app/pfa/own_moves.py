@@ -59,7 +59,7 @@ _MY_PLACE = (
     rf"|{_MINE_EN}\s+{_EXTRA_EN}(?:{_HOLDER}\s+)?(?:{_CONT_EN}|savings|bank|{_HOLDER})"
     r"|(?:contul de\s+)?economii|savings|checking)"
 )
-_FROM = r"(?:de pe|din|de la|dintr[- ]un|dintr[- ]o|from|out of)"
+_FROM = r"(?:de pe|din|de la|dintr[- ]un|dintr[- ]o|from|out of|off)"
 _TO = r"(?:pe|in|la|catre|spre|to|into|onto)"
 _GAP = r"(?:\s+\S+){0,4}?"  # an amount and a currency may sit between the two ends
 
@@ -81,6 +81,15 @@ _PAY_OUT = (
     r"(?:retras\w*|retragere|scos|scoatere|withdrew|withdrawn|withdrawal|withdraw|payout"
     r"|paid out|cashed out|cash out)"
 )
+
+
+# Taking cash out: the verb, the cash, and a few words (the amount) in between.
+_TAKE = (
+    r"(?:luat|ridicat|scos|retras|tras|took|taken|pulled|lifted|got|drew|withdrew|withdrawn"
+    r"|grabbed)"
+)
+_CASH = r"(?:cash|numerar|bani gheata|bani lichizi|lichizi|bani)"
+_ANY = r"(?:\s+\S+){0,5}?\s+"
 
 
 def _rx(pattern: str) -> re.Pattern[str]:
@@ -132,6 +141,13 @@ _LIKELY = (
     ),
     # straight from a wallet to an own place: "PayPal to bank transfer"
     _rx(rf"\b{_WALLET}\s+{_TO}\s+{_OWN_PLACE}\b"),
+    # cash taken from the user's own card or account, with or without the word "ATM":
+    # "am luat 500 lei cash de pe card", "took 200 in cash off my card"
+    _rx(rf"\b{_TAKE}\b{_ANY}\b{_CASH}\b{_ANY}\b{_FROM}\s+{_OWN_PLACE}\b"),
+    _rx(rf"\b{_TAKE}\b{_ANY}\b{_FROM}\s+{_OWN_PLACE}\b{_ANY}\b{_CASH}\b"),
+    # "am scos bani", "am retras numerar", "cash out", "withdrew cash"
+    _rx(rf"\b(?:scos|retras|ridicat|withdrew|withdrawn|took out|pulled out)\s+(?:niste\s+|some\s+)?{_CASH}\b"),
+    _rx(r"\bcash(?:ed)? out\b"),
 )
 # 3. Someone else at the other end.
 _OTHER_PARTY = _rx(
@@ -149,6 +165,10 @@ _NOT_A_PARTY = _rx(
     rf"(?:{_OWN_PLACE}|myself|mine|bancomat\w*|atm|banca|bank|cash|numerar|another|the other"
     r"|altul|celalalt|lei|ron|mdl|eur|euro|usd|gbp|dolari|\d)\b"
 )
+
+
+# A bank or wallet name, for callers that must not take "de la Payoneer" for a person.
+HOLDER_RE = _rx(rf"^{_HOLDER}$")
 
 
 def _names_someone_else(text: str) -> bool:

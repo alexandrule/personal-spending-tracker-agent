@@ -131,7 +131,9 @@ def test_rules_still_unverified_keep_their_flag():
     assert rules.raw["fixed_assets"]["entry_value_non_vat_payer"]["confidence"] == "UNCONFIRMED"
     assert rules.raw["rounding"]["confidence"] == "UNCONFIRMED"
     flagged = [c.key for c in rules.categories.values() if c.needs_review]
-    assert sorted(flagged) == ["alte_cheltuieli", "imbracaminte"]
+    # Per diem: the owner's rests on what art. 68 (4) g)-h) lists; the employee limit is
+    # not computed here. Both stay flagged.
+    assert sorted(flagged) == ["alte_cheltuieli", "diurna", "diurna_angajat", "imbracaminte"]
 
 
 def test_caps_changed_by_the_verified_text():

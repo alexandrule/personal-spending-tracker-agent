@@ -1020,11 +1020,23 @@
         "dobândă credit",
         "dobânzi credit",
         "dobândă bancară",
-        "dobânzi bancare"
+        "dobânzi bancare",
+        "dobândă la credit",
+        "dobânzi la credit",
+        "dobânda creditului",
+        "dobândă împrumut",
+        "dobândă la împrumut",
+        "dobândă ipotecă",
+        "dobândă la ipotecă"
       ],
       "keywords_en": [
         "loan interest",
-        "bank interest"
+        "bank interest",
+        "interest on loan",
+        "interest on the loan",
+        "interest on my loan",
+        "mortgage interest",
+        "credit interest"
       ],
       "legal_ref": "Cod fiscal art. 68 alin. (4); Norme metodologice, Titlul IV, pct. 7 alin. (5) lit. e)",
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
@@ -1310,6 +1322,110 @@
       "hints_resolve": true,
       "question_ro": "Deplasarea (cazare/transport) a fost pentru activitate?",
       "question_en": "Was this trip (accommodation/transport) for your business?"
+    },
+    {
+      "key": "diurna_angajat",
+      "label_ro": "Diurnă (indemnizație de delegare) pentru angajați",
+      "label_en": "Per diem (travel allowance) for employees",
+      "deductibility": "full",
+      "default_share": "1",
+      "cap_key": null,
+      "ask_business_use": false,
+      "personal": false,
+      "asset_class": null,
+      "keywords_ro": [
+        "diurnă angajat",
+        "diurna angajatului",
+        "diurnă salariat",
+        "diurnă angajați"
+      ],
+      "keywords_en": [
+        "employee per diem",
+        "per diem for employee",
+        "staff per diem",
+        "employee daily allowance"
+      ],
+      "legal_ref": "Cod fiscal art. 68 alin. (4) lit. g)",
+      "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
+      "confidence": "CONFIRMED",
+      "verify": true,
+      "note_ro": "Indemnizația de delegare acordată salariaților este cheltuială a activității, în limitele din lege (plafonul neimpozabil, art. 76 alin. (2) lit. k)); limita nu este calculată aici.",
+      "note_en": "The travel allowance paid to employees is an expense of the activity, within the legal limits (the non-taxable ceiling, art. 76 (2) k)); the limit is not computed here."
+    },
+    {
+      "key": "diurna",
+      "label_ro": "Diurna titularului",
+      "label_en": "The owner's own per diem",
+      "deductibility": "none",
+      "default_share": "0",
+      "cap_key": null,
+      "ask_business_use": false,
+      "personal": false,
+      "asset_class": null,
+      "keywords_ro": [
+        "diurnă",
+        "diurne",
+        "indemnizație de delegare",
+        "indemnizație de deplasare",
+        "indemnizație de detașare"
+      ],
+      "keywords_en": [
+        "per diem",
+        "daily allowance",
+        "subsistence allowance",
+        "travel allowance"
+      ],
+      "legal_ref": "Cod fiscal art. 68 alin. (4) lit. g), h)",
+      "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
+      "confidence": "CONFIRMED",
+      "verify": true,
+      "note_ro": "Pentru deplasările titularului legea enumeră doar cazarea și transportul (art. 68 alin. (4) lit. h)); indemnizațiile de delegare sunt enumerate doar pentru salariați (lit. g)). Diurna titularului nu se deduce.",
+      "note_en": "For the owner's own travel the law lists only accommodation and transport (art. 68 (4) h)); travel allowances are listed only for employees (g)). The owner's own per diem is not deducted.",
+      "variant": {
+        "category": "diurna_angajat",
+        "other_words_ro": [
+          "angajat",
+          "angajatul",
+          "angajatului",
+          "angajați",
+          "angajaților",
+          "angajata",
+          "angajatei",
+          "salariat",
+          "salariatul",
+          "salariatului",
+          "salariați",
+          "salariaților"
+        ],
+        "other_words_en": [
+          "employee",
+          "employees",
+          "staff",
+          "worker",
+          "workers"
+        ],
+        "this_words_ro": [
+          "titular",
+          "titularului",
+          "diurna mea",
+          "pentru mine",
+          "propria diurnă",
+          "diurnă proprie"
+        ],
+        "this_words_en": [
+          "my per diem",
+          "my own per diem",
+          "owner",
+          "for myself",
+          "my own"
+        ],
+        "question_ro": "Diurna este a ta (titularul) sau a unui angajat? Pentru titular legea enumeră doar cazarea și transportul (art. 68 alin. (4) lit. h)); indemnizația de delegare se deduce doar pentru salariați (lit. g)).",
+        "question_en": "Is the per diem your own (the owner's) or an employee's? For the owner the law lists only accommodation and transport (art. 68 (4) h)); a travel allowance is deductible only for employees (g)).",
+        "other_ro": "A unui angajat",
+        "other_en": "An employee's",
+        "this_ro": "A mea (titular)",
+        "this_en": "My own (owner)"
+      }
     },
     {
       "key": "transport_local",
@@ -1783,13 +1899,19 @@
         "pilonul 3",
         "pilon iii",
         "pilonul iii",
-        "fond de pensii facultative"
+        "fond de pensii facultative",
+        "pilon trei",
+        "pilonul trei",
+        "pensie privată facultativă",
+        "contribuție pensie facultativă"
       ],
       "keywords_en": [
         "voluntary pension",
         "private pension",
         "pillar 3",
-        "pillar iii"
+        "pillar iii",
+        "pillar three",
+        "voluntary pension fund"
       ],
       "legal_ref": "Cod fiscal art. 68 alin. (5) lit. g)",
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
@@ -2602,12 +2724,14 @@
         "donații",
         "donez",
         "act de caritate",
-        "donat"
+        "donat",
+        "am donat"
       ],
       "keywords_en": [
         "donation",
         "donations",
-        "charity"
+        "charity",
+        "donated"
       ],
       "legal_ref": "Cod fiscal art. 68 alin. (7) lit. e)",
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
@@ -2629,12 +2753,20 @@
       "keywords_ro": [
         "sponsorizare",
         "sponsorizări",
-        "mecenat"
+        "mecenat",
+        "sponsorizat",
+        "sponsorizată",
+        "am sponsorizat",
+        "sponsorizez",
+        "sponsor"
       ],
       "keywords_en": [
         "sponsorship",
         "sponsoring",
-        "patronage"
+        "patronage",
+        "sponsored",
+        "sponsor",
+        "sponsors"
       ],
       "legal_ref": "Cod fiscal art. 68 alin. (7) lit. k³)",
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",

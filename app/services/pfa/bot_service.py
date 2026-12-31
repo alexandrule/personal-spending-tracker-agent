@@ -77,6 +77,12 @@ STAGE_SHARE = "share"  # mixed use and no statutory percentage: the user states 
 # Nu trece în registru" for personal spending, the useful life of a fixed asset, ...
 STAGE_CHOICE = "choice"
 CHOICE_DROP = "drop"  # the choice that means "do not file this record"
+# "This is not an expense" (own money, a loan, a transfer): not filed, said as such.
+CHOICE_NOT_EXPENSE = "not_expense"
+# The reader could not tell whether money came in or went out (``ReadResult.ask``): one
+# tap settles it. The kind guessed by the reader is never used.
+STAGE_DIRECTION = "direction"
+DIRECTION_ANSWERS = {"inc": "income", "exp": "expense", "none": None}
 # One-tap answers to the share question; any other percentage can be typed ("30%").
 SHARE_CHOICES = {"p25": Decimal("0.25"), "p50": Decimal("0.50"), "p75": Decimal("0.75")}
 # Button answers to the business-use question -> the answer the core understands.
@@ -878,6 +884,8 @@ class PfaBotService:
             return await self._pay_prompt(user)
         if stage == STAGE_CONFIRM and answer == "ok":
             return self._advance(user, record)
+        if stage == STAGE_DIRECTION and answer in DIRECTION_ANSWERS:
+            return self._direction_given(user, record, DIRECTION_ANSWERS[answer])
         if stage == STAGE_USE and answer in USE_ANSWERS:
             return self._use_answered(user, record, USE_ANSWERS[answer])
         if stage == STAGE_SHARE and answer in SHARE_CHOICES:
@@ -930,6 +938,8 @@ class PfaBotService:
         if not (treatment.question_ro or treatment.question_en):
             return None
         choices = getattr(treatment, "choices", ())
+        # A loan instalment: a typed amount answers "how much of it is interest?".
+        state["asks_interest"] = bool(getattr(treatment, "asks_interest", False))
         if choices:
             stage = STAGE_CHOICE
             state["choices"] = [list(choice) for choice in choices]
@@ -951,8 +961,30 @@ class PfaBotService:
         """The business part of a mixed-use expense, tapped (25/50/75%) or typed ("30%")."""
         return self._answered(user, record, "mixed", share)
 
+    def _direction_given(self, user: PfaUser, record: PfaRecord, kind: str | None) -> str:
+        """Income from the activity, a payment, or not an operation of the activity."""
+        if kind is None:
+            seq = record.seq
+            self._drop_record(user, record)
+            self._say(user, t(user.language, "not_operation", n=seq))
+            return "not_an_operation"
+        state = dict(record.pending or {})
+        stages = list(state.get("stages", []))[1:]
+        record.kind = kind
+        if kind == "expense" and STAGE_AMOUNT not in stages:
+            # Only now is it known to be a payment: the rules classify it.
+            self._classify(user, record, stages, state)
+        state["stages"] = [STAGE_DIRECTION, *stages]
+        record.pending = state
+        return self._advance(user, record)
+
     def _choice_made(self, user: PfaUser, record: PfaRecord, answer: str) -> str:
         """One of the answers the rules offered (``Treatment.choices``)."""
+        if answer == CHOICE_NOT_EXPENSE:
+            seq = record.seq
+            self._drop_record(user, record)
+            self._say(user, t(user.language, "not_operation", n=seq))
+            return "not_an_operation"
         if answer == CHOICE_DROP:
             seq = record.seq
             self._drop_record(user, record)
@@ -1008,6 +1040,18 @@ class PfaBotService:
         amount = parse_amount(text)
         if amount is not None and amount_record is not None:
             return self._amount_given(user, amount_record, amount)
+        interest_record = next(
+            (
+                r
+                for r in pending
+                if (r.pending or {}).get("asks_interest")
+                and (r.pending or {}).get("stages", [None])[0] == STAGE_CHOICE
+                and r.original_amount is None
+            ),
+            None,
+        )
+        if amount is not None and interest_record is not None and amount < interest_record.amount:
+            return self._interest_given(user, interest_record, _money(amount))
         # "numerar" / "cash" / "bancă" right after an entry fixes how it was paid.
         method = parse_payment_word(text)
         if method is not None:
@@ -1146,9 +1190,11 @@ class PfaBotService:
                 fx_rate = rate
                 amount = _money(entry.amount * rate)
                 vat = _money(entry.vat_amount * rate) if entry.vat_amount is not None else None
+        direction_asked = result.status == "unsure" and getattr(result, "ask", None) == "direction"
         if result.status == "unsure":
-            stages.append(STAGE_CONFIRM)
-            state["questions"][STAGE_CONFIRM] = {"ro": result.question_ro, "en": result.question_en}
+            stage = STAGE_DIRECTION if direction_asked else STAGE_CONFIRM
+            stages.append(stage)
+            state["questions"][stage] = {"ro": result.question_ro, "en": result.question_en}
 
         record = self.records.add(
             user.id,
@@ -1174,7 +1220,7 @@ class PfaBotService:
             document_id=document_id,
             status="active",
         )
-        if entry.kind == "expense" and STAGE_AMOUNT not in stages:
+        if entry.kind == "expense" and STAGE_AMOUNT not in stages and not direction_asked:
             self._classify(user, record, stages, state)
         if stages:
             state["stages"] = stages
@@ -1194,6 +1240,47 @@ class PfaBotService:
         if stage is not None:
             stages.append(stage)
 
+    def _interest_given(self, user: PfaUser, record: PfaRecord, interest: Decimal) -> str:
+        """The interest part of a loan instalment: filed as its own payment (the rules treat
+        interest on a bank loan as an expense); the rest of the instalment is the principal,
+        which is not an expense."""
+        lang = user.language
+        record.amount = _money(record.amount - interest)
+        record.description = f"{record.description or t(lang, 'instalment')} ({t(lang, 'principal_only')})"[:255]
+        part = self.records.add(
+            user.id,
+            kind="expense",
+            date=record.date,
+            amount=interest,
+            book_currency=record.book_currency,
+            payment=record.payment,
+            payment_assumed=record.payment_assumed,
+            doc_type=record.doc_type,
+            doc_number=record.doc_number,
+            description=t(lang, "interest_part"),
+            counterparty=record.counterparty,
+            vat_amount=None,
+            original_amount=None,
+            original_currency=None,
+            fx_rate=None,
+            buyer_code_on_receipt=None,
+            raw_text=t(lang, "interest_part"),
+            source=record.source,
+            document_id=record.document_id,
+            status="active",
+        )
+        stages: list[str] = []
+        state: dict[str, Any] = {"questions": {}}
+        self._classify(user, part, stages, state)
+        if stages:
+            state["stages"] = stages
+            part.status, part.pending = "pending", state
+            self._ask(user, part)
+        else:
+            self._say(user, f"{t(lang, 'saved')}: {self._saved_line(user, part, state.get('info'))}")
+        self.db.flush()
+        return self._choice_made(user, record, "no_interest")
+
     def _amount_given(self, user: PfaUser, record: PfaRecord, amount: Decimal) -> str:
         state = dict(record.pending or {})
         stages = list(state.get("stages", []))[1:]
@@ -1204,7 +1291,7 @@ class PfaBotService:
             )
             if state.get("vat_original"):
                 record.vat_amount = _money(Decimal(state["vat_original"]) * record.fx_rate)
-        if record.kind == "expense":
+        if record.kind == "expense" and STAGE_DIRECTION not in stages:
             self._classify(user, record, stages, state)
         state["stages"] = [STAGE_AMOUNT, *stages]
         record.pending = state
@@ -1249,6 +1336,13 @@ class PfaBotService:
         elif stage == STAGE_CONFIRM:
             text = asked.get(lang) or asked.get("ro") or t(lang, "ask_confirm_default")
             rows = [[button("btn_confirm", "ok")], cancel]
+        elif stage == STAGE_DIRECTION:
+            text = asked.get(lang) or asked.get("ro") or t(lang, "ask_direction_default")
+            rows = [
+                [button("btn_dir_income", "inc")],
+                [button("btn_dir_expense", "exp")],
+                [button("btn_dir_none", "none")],
+            ]
         elif stage == STAGE_USE:
             text = asked.get(lang) or asked.get("ro") or t(lang, "ask_use_default")
             rows = [
@@ -1267,7 +1361,7 @@ class PfaBotService:
                 ]
                 for index, choice in enumerate(offered)
             ]
-            if not any(choice[0] == CHOICE_DROP for choice in offered):
+            if not any(choice[0] in (CHOICE_DROP, CHOICE_NOT_EXPENSE) for choice in offered):
                 rows.append(cancel)
         else:
             text = asked.get(lang) or asked.get("ro") or t(lang, "ask_share")

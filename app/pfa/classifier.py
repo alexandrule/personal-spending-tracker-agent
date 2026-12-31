@@ -46,6 +46,10 @@ ANSWERS = {
     # fixed-asset threshold is said to be for the business.
     "asset": "asset",
     "service": "service",
+    # "Altceva, pentru activitate": none of the offered categories. Filed with the deduction
+    # held back (nothing deducted) and flagged, never deducted in full without a category.
+    "other": "other",
+    "altceva": "other",
 }
 LIFE_PREFIX = "life:"  # "life:3": the useful life in years chosen for a fixed asset
 DROP = "drop"  # the choice "do not file it"; handled by the bot, never by apply_answer
@@ -53,6 +57,22 @@ DROP = "drop"  # the choice "do not file it"; handled by the bot, never by apply
 # filed in the journal as a non-deductible payment (OMFP 170/2015 cap. V).
 PAID_FROM_BUSINESS = "private_pfa"
 CATEGORY_PREFIX = "category:"  # "category:contributie_profesionala": the reading chosen
+OTHER = "other"
+NO_INTEREST = "no_interest"  # a loan instalment filed whole, as non-deductible
+NOT_EXPENSE = "not_expense"  # "this is not an expense": handled by the bot, never filed
+# Offered when an expense was not recognised and the user says it is for the activity: the
+# chosen category's own rule then applies.
+COMMON_CATEGORIES = ("consumabile", "servicii_terti", "software", "publicitate", "deplasare")
+HELD_BACK_RO = (
+    "Deducere reținută: 0 lei dedus acum. Natura cheltuielii nu a fost recunoscută; apare la "
+    "«de verificat» în /registru. Ca să o deduci, șterge înregistrarea și trimite-o din nou "
+    "cu o descriere mai clară sau întreabă contabilul."
+)
+HELD_BACK_EN = (
+    "Deduction held back: nothing is deducted for now. The nature of the expense was not "
+    "recognised; it is listed under 'to check' in /registru. To deduct it, remove the record "
+    "and send it again with a clearer description, or ask your accountant."
+)
 MAX_LIFE_CHOICES = 8
 
 
@@ -81,6 +101,10 @@ class ClassifiedTreatment(Treatment):
     no_document: bool = False  # the user said there is no supporting document
     # Personal spending paid from the PFA's money: in the journal, never deductible.
     paid_from_business: bool = False
+    # Not recognised, "something else, for the activity": filed, nothing deducted, flagged.
+    held_back: bool = False
+    # A loan instalment given as one amount: the bot asks how much of it is interest.
+    asks_interest: bool = False
     # VAT payer: the VAT taken out of an amount stated "cu TVA" (None: stated by the user or
     # not known), whether it was computed from a rate, and whether it is unknown.
     vat_amount: Decimal | None = None
@@ -363,6 +387,17 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
     no_document = any(p.search(everything) for p in hints["no_document"])
     value = _entry_value(entry, profile)
 
+    if not matches:
+        # The pay verb is not part of the cleaned description ("am sponsorizat clubul", "am
+        # donat ..."): a category that is never deductible is still recognised from the
+        # whole message. This can only remove a deduction, never create one.
+        matches = [
+            m
+            for m in _best_matches(everything, rules.tax_year)
+            if rules.categories[m.category].deductibility == "none"
+            and not rules.categories[m.category].ask_business_use
+            and not rules.categories[m.category].personal
+        ]
     variant_asked = False
     if not matches:
         if says_personal and not says_business:
@@ -442,6 +477,13 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
 
     if variant_asked and treatment.question_ro is None:
         treatment = _ask_variant(treatment, category)
+    if (
+        category.journal_only
+        and treatment.question_ro is None
+        and _INSTALMENT.search(everything)
+        and not _INTEREST_STATED.search(everything)
+    ):
+        treatment = _ask_interest(treatment)
     treatment = _apply_cap_start(treatment, rules, entry)
     if no_document and not treatment.personal_use:
         treatment = _without_document(treatment)
@@ -522,6 +564,44 @@ def _looks_personal(treatment: ClassifiedTreatment, own_use: bool = False) -> Cl
         question_ro=question_ro,
         question_en=question_en,
         choices=(first, *_PERSONAL_CHOICES),
+    )
+
+
+# A loan instalment given as one amount. The interest on a bank loan taken for the activity
+# is an expense (Norme, Titlul IV, pct. 7 alin. (5) lit. e)); the principal is not (Cod
+# fiscal art. 68 alin. (7) lit. g)).
+_INSTALMENT = re.compile(
+    r"(?<![a-z0-9])(?:rata|rate|ratei|ratele|instalment|installment|mortgage payment"
+    r"|loan repayment|loan payment)(?![a-z0-9])"
+)
+_INTEREST_STATED = re.compile(
+    r"(?<![a-z0-9])(?:dobanda|dobanzi|dobanzii|interest|principal|principalul)(?![a-z0-9])"
+)
+
+
+def _ask_interest(treatment: ClassifiedTreatment) -> ClassifiedTreatment:
+    return replace(
+        treatment,
+        asks_interest=True,
+        question_ro=(
+            "Cât din rată este dobândă? Dobânda la un credit bancar luat pentru activitate se "
+            "deduce (Norme metodologice, Titlul IV, pct. 7 alin. (5) lit. e)); suma împrumutată "
+            "dată înapoi nu (Cod fiscal art. 68 alin. (7) lit. g)). Scrie suma dobânzii, de "
+            "exemplu 300, sau alege răspunsul de mai jos."
+        ),
+        question_en=(
+            "How much of the instalment is interest? Interest on a bank loan taken for the "
+            "business is deductible (Norms, Title IV, pct. 7 (5) e)); the principal paid back "
+            "is not (Fiscal Code art. 68 (7) g)). Type the interest amount, for example 300, "
+            "or choose the answer below."
+        ),
+        choices=(
+            (
+                NO_INTEREST,
+                "Nu știu / fără dobândă: toată rata, nedeductibilă",
+                "I don't know / no interest: the whole instalment, not deductible",
+            ),
+        ),
     )
 
 
@@ -781,6 +861,11 @@ def apply_answer(
     if (answer or "").startswith(LIFE_PREFIX):
         result = _life_chosen(current, answer[len(LIFE_PREFIX) :], rules)
         return _with_text(result, rules)
+    if answer == NO_INTEREST:
+        result = replace(
+            current, question_ro=None, question_en=None, choices=(), asks_interest=False
+        )
+        return _with_text(result, rules)
     if (answer or "").startswith(CATEGORY_PREFIX):
         result = _category_chosen(current, answer[len(CATEGORY_PREFIX) :], rules)
         return _with_text(_ask_life(result, rules), rules)
@@ -806,9 +891,33 @@ def _category_chosen(treatment: ClassifiedTreatment, key: str, rules: Rules) -> 
         for other in rules.categories.values()
         if other.variant is not None and other.variant["category"] == treatment.category
     }
+    from_fallback = treatment.category in (FALLBACK_BUSINESS, FALLBACK_UNKNOWN)
+    if from_fallback:
+        offered |= set(COMMON_CATEGORIES)
     if key not in offered or key not in rules.categories:
         raise ValueError(f"Unknown category choice {key!r}")
     target = rules.categories[key]
+    if from_fallback:
+        # The category named by the user: its own rule applies, with its own question.
+        chosen = _from_category(rules, target, Decimal("0.900"))
+        return replace(
+            treatment,
+            category=chosen.category,
+            label_ro=chosen.label_ro,
+            label_en=chosen.label_en,
+            deductibility=chosen.deductibility,
+            share=chosen.share,
+            cap_key=chosen.cap_key,
+            source=chosen.source,
+            rule_confidence=chosen.rule_confidence,
+            needs_review=chosen.needs_review,
+            confidence=chosen.confidence,
+            question_ro=chosen.question_ro,
+            question_en=chosen.question_en,
+            choices=(),
+            held_back=False,
+            personal_use=False,
+        )
     return replace(
         treatment,
         category=target.key,
@@ -898,7 +1007,23 @@ def _answer(
             needs_review=True,
         )
     if answer == "service":
-        return replace(answered, deductibility="full", share=ONE, cap_key=None)
+        # A service or consumables that the rules did not recognise: which category?
+        return _ask_category(answered, rules)
+    if answer == OTHER:
+        target = rules.categories[FALLBACK_BUSINESS]
+        return replace(
+            answered,
+            category=target.key,
+            label_ro=target.label_ro,
+            label_en=target.label_en,
+            source=target.legal_ref,
+            rule_confidence=target.confidence,
+            deductibility="none",
+            share=ZERO,
+            cap_key=None,
+            needs_review=True,
+            held_back=True,
+        )
     if answer == PAID_FROM_BUSINESS:
         # Personal, but paid from the PFA's money: a payment of the business that is not an
         # expense. In the journal, never deducted.
@@ -991,6 +1116,10 @@ def _answer(
                     ("service", "Serviciu sau consumabile", "Service or consumables"),
                 ),
             )
+        if target.key == FALLBACK_BUSINESS:
+            # "For the activity" on something the rules did not recognise never becomes a
+            # full deduction by itself: the user names the category, whose rule applies.
+            return _ask_category(moved, rules)
         deductibility = target.business_deductibility or "full"
         return replace(moved, deductibility=deductibility, share=ONE, cap_key=None)
 
@@ -1017,6 +1146,48 @@ def _answer(
             ),
         )
     return replace(moved, deductibility=deductibility, share=mixed, cap_key=cap_key)
+
+
+def _ask_category(treatment: ClassifiedTreatment, rules: Rules) -> ClassifiedTreatment:
+    """Not recognised but for the activity: offer the most common categories, "something
+    else" (filed with the deduction held back) and "not an expense"."""
+    target = rules.categories[FALLBACK_BUSINESS]
+    choices = [
+        (f"{CATEGORY_PREFIX}{key}", rules.categories[key].label_ro, rules.categories[key].label_en)
+        for key in COMMON_CATEGORIES
+        if key in rules.categories
+    ]
+    choices.append((OTHER, "Altceva, pentru activitate", "Something else, for the business"))
+    choices.append(
+        (
+            NOT_EXPENSE,
+            "Nu e o cheltuială (bani proprii, împrumut, transfer)",
+            "Not an expense (own money, loan, transfer)",
+        )
+    )
+    return replace(
+        treatment,
+        category=target.key,
+        label_ro=target.label_ro,
+        label_en=target.label_en,
+        source=target.legal_ref,
+        rule_confidence=target.confidence,
+        deductibility="none",
+        share=ZERO,
+        cap_key=None,
+        needs_review=True,
+        confidence=Decimal("0.500"),
+        question_ro=(
+            "Nu am recunoscut ce este cheltuiala. Alege categoria, ca să aplic regula ei; la "
+            "«Altceva» o trec cu deducerea reținută (0 lei dedus) și marcată de verificat."
+        ),
+        question_en=(
+            "I did not recognise what this expense is. Choose its category so that its rule "
+            "applies; with 'Something else' it is filed with the deduction held back (nothing "
+            "deducted) and flagged to check."
+        ),
+        choices=tuple(choices),
+    )
 
 
 def parse_share(text: str) -> Decimal | None:
@@ -1097,6 +1268,9 @@ def _with_text(treatment: ClassifiedTreatment, rules: Rules) -> ClassifiedTreatm
         )
     reply_ro: list[str] = []
     reply_en: list[str] = []
+    if treatment.held_back and treatment.question_ro is None:
+        reply_ro.append(HELD_BACK_RO)
+        reply_en.append(HELD_BACK_EN)
     if treatment.paid_from_business:
         reply_ro.append(
             "Plată personală din banii PFA: trecută în Registrul-jurnal, nedeductibilă "

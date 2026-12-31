@@ -225,12 +225,24 @@ def test_unknown_expense_is_asked_not_guessed():
     assert result.deductibility == "none" and result.share == 0
     assert result.confidence < Decimal("0.6")
     assert result.question_ro and result.question_en
+    # "For the activity" never deducts an unrecognised item in full by itself: the user
+    # names the category (its own rule then applies) or files it with the deduction held.
     business = apply_answer(result, "business")
     assert business.category == "alte_cheltuieli"
-    assert (business.deductibility, business.share) == ("full", 1)
-    assert business.needs_review  # the nature was not recognised: listed for checking
-    assert "De verificat" in business.explanation_ro
-    assert "art. 68 alin. (4)" in business.source
+    assert (business.deductibility, business.share) == ("none", 0)
+    assert business.question_ro and business.question_en
+    offered = [choice[0] for choice in business.choices]
+    assert offered[-2:] == ["other", "not_expense"]
+    assert f"{CATEGORY_PREFIX}servicii_terti" in offered
+    chosen = apply_answer(business, f"{CATEGORY_PREFIX}servicii_terti")
+    assert chosen.category == "servicii_terti"
+    assert (chosen.deductibility, chosen.share) == ("full", 1) and chosen.question_ro is None
+    held = apply_answer(business, "other")
+    assert held.category == "alte_cheltuieli" and held.held_back
+    assert (held.deductibility, held.share) == ("none", 0)
+    assert held.needs_review  # the nature was not recognised: listed for checking
+    assert "De verificat" in held.explanation_ro and "Deducere reținută" in held.explanation_ro
+    assert "art. 68 alin. (4)" in held.source
     personal = apply_answer(result, "personal")
     assert personal.deductibility == "none" and personal.personal_use
     # Whose money paid for it decides whether it is filed at all: one more tap.
@@ -503,11 +515,14 @@ def test_unrecognised_item_over_the_threshold_is_not_expensed_in_full_silently()
     asset = apply_answer(business, "asset", profile=PROFILE)
     assert asset.deductibility == "depreciation" and asset.needs_review
     assert asset.useful_life_years is None  # unknown class: no life is assumed
+    # A service that was not recognised: its category is asked, nothing is deducted yet.
     service = apply_answer(business, "service", profile=PROFILE)
-    assert (service.deductibility, service.share) == ("full", 1) and service.needs_review
-    # Below the threshold nothing more is asked.
+    assert (service.deductibility, service.share) == ("none", 0) and service.needs_review
+    assert "other" in [choice[0] for choice in service.choices]
+    # Below the threshold the category is asked straight away.
     small = apply_answer(classify(expense("strung mic", "800"), PROFILE), "business")
-    assert small.deductibility == "full" and small.question_ro is None
+    assert small.deductibility == "none" and small.question_ro
+    assert "other" in [choice[0] for choice in small.choices]
 
 
 def test_fixed_asset_life_and_commissioning_date_come_from_the_message():

@@ -14,7 +14,14 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 
-from app.pfa.rules import Cap, Rules, Sourced, available_years, load_rules
+from app.pfa.rules import (
+    FALLBACK_BUSINESS,
+    Cap,
+    Rules,
+    Sourced,
+    available_years,
+    load_rules,
+)
 from app.pfa.rules_money import ZERO, fmt_percent, fmt_ro, round_lei
 from app.pfa.types import Profile, Record
 
@@ -333,6 +340,17 @@ class ReviewAmount:
 
 
 @dataclass(frozen=True)
+class HeldBack:
+    """An expense said to be for the activity whose nature was not recognised: filed, with
+    the deduction held back (nothing deducted) until it is checked."""
+
+    record_id: str
+    date: date
+    description: str
+    amount: Decimal
+
+
+@dataclass(frozen=True)
 class AssetCharge:
     """Depreciation of one fixed asset in the register year."""
 
@@ -381,6 +399,8 @@ class FiscalRegister:
     review_amounts: tuple[ReviewAmount, ...] = ()
     # Spent under caps set in euro whose limit cannot be computed yet; not deducted.
     pending_caps: Decimal = ZERO
+    # Unrecognised expenses filed with the deduction held back, each with its amount.
+    held_back: tuple[HeldBack, ...] = ()
 
     @property
     def is_loss(self) -> bool:
@@ -504,6 +524,7 @@ def build_fiscal_register(
     non_ded: dict[str, Decimal] = {}  # label key -> amount
     too_early: dict[str, Decimal] = {}  # cap key -> paid before the cap's valid_from
     unconfirmed_labels: list[str] = []
+    held_back: list[HeldBack] = []
     asset_cost = ZERO
     threshold = rules.fixed_asset_threshold
 
@@ -522,6 +543,8 @@ def build_fiscal_register(
             continue
         if record.deductibility == "none":
             non_ded[record.category] = non_ded.get(record.category, ZERO) + amount
+            if record.category == FALLBACK_BUSINESS:
+                held_back.append(HeldBack(record.id, record.date, record.description, amount))
             continue
         record_cap = rules.caps.get(record.cap_key) if record.cap_key else None
         if (
@@ -910,6 +933,18 @@ def build_fiscal_register(
             "amount per rule is in the list 'Deductions to check'.",
             "Cod fiscal art. 68; Norme metodologice",
         )
+    if held_back:
+        held_total = sum((item.amount for item in held_back), ZERO)
+        flags.add(
+            "held_back",
+            f"{len(held_back)} cheltuieli pentru activitate a căror natură nu a fost recunoscută: "
+            f"{fmt_ro(held_total)} lei, deducere reținută (nimic dedus). De verificat și de "
+            "încadrat.",
+            f"{len(held_back)} business expenses whose nature was not recognised: "
+            f"{fmt_ro(held_total)} lei, deduction held back (nothing deducted). To be checked "
+            "and classified.",
+            rules.categories[FALLBACK_BUSINESS].legal_ref,
+        )
     for key in sorted(too_early):
         cap = rules.caps[key]
         flags.add(
@@ -957,6 +992,7 @@ def build_fiscal_register(
         note_en=layout.get("note_en", ""),
         review_amounts=review_amounts,
         pending_caps=pending_caps,
+        held_back=tuple(held_back),
     )
 
 

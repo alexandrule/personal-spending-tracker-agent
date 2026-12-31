@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
-from app.pfa.own_moves import is_own_move
+from app.pfa.own_moves import HOLDER_RE, is_own_move
 from app.pfa.types import Entry, ReadResult
 
 _DIA = str.maketrans(
@@ -399,7 +399,7 @@ _VAT_LEFT = _rx(
 )
 
 _DOC_WORD = (
-    r"(?P<w>factur\w*|fact\b\.?|fct\b\.?|invoice\w*|inv\b\.?|bonul fiscal|bon fiscal|bonul|bon"
+    r"(?P<w>factur\w*|fact\b\.?|fct\b\.?|invoice\w*|inv\b\.?|bonul fiscal|bon fiscal|bonul|bon(?![a-z])"
     r"|receipt|chitant\w*|extrasul de cont|extras de cont|extrasul|extras|bank statement"
     r"|statement|contractul|contract)"
 )
@@ -468,7 +468,8 @@ _CUE_RX = {
     ),
     "received": _rx(
         r"\b(?:am primit|primit[ae]?|received|recieved"
-        r"|mi[- ]?a(?:u)? (?:dat|returnat|intors|restituit|inapoiat|venit)"
+        r"|mi[- ]?a(?:u)? (?:dat|returnat|intors|restituit|inapoiat|venit|aruncat|bagat|adus"
+        r"|expediat|remis)"
         r"|am vandut|vandut|sold|earned|am castigat|castigat|gave me|sent me"
         r"|got (?:my |a |the |paid )?(?=\S+ .*\bfrom\b)"
         r"|got (?:an? |the |my )?(?:advance|payment|deposit|transfer|wire|money|avans))\b"
@@ -483,13 +484,14 @@ _CUE_RX = {
         r"|comandat|plata|i(?:'ve| have)? paid|paid|pay|i(?:'ve| have)? bought|bought|buy"
         r"|purchased|purchase|i(?:'ve| have)? spent|spent|ordered|payment|cost me|grabbed"
         r"|expense|cheltuial[ae]|am alimentat|alimentat|am facut plinul|am pus|achizitionat"
-        r"|achizitie|am scos|am bagat)\b"
+        r"|achizitie|am scos|am bagat|am spart|am tocat|am ars|am papat|am aruncat|blew"
+        r"|shelled out|forked out|splurged)\b"
     ),
     "pure": _rx(
         r"\b(?:salari\w*|salar|leafa|salary|paycheck|payday|wages?|pensi[ea]|pension|alocati[ea]"
         r"|bursa|scholarship|dividend\w*|dobanda|dobanzi|cashback|refund\w*|ramburs\w*"
         r"|restitui\w*|retur\w*|reimburse\w*|decont\w*|somaj|indemnizati\w*|mostenire"
-        r"|inheritance|tax return)\b"
+        r"|inheritance|tax return|bonus\w*|prima de (?:craciun|paste|vacanta))\b"
     ),
     "soft": _rx(
         r"\b(?:cadou\w*|gift\w*|mama|tata|mami|tati|mom|dad|mum|mother|father|parinti\w*|parents"
@@ -499,10 +501,12 @@ _CUE_RX = {
         r"|girlfriend|boyfriend|unchi\w*|matus\w*|olx|vinted)\b"
     ),
     "loan": _rx(
-        r"\b(?:imprumut\w*|loan|lent|borrowed|credit (?:de nevoi|bancar|ipotecar)|rata la credit)\b"
+        r"\b(?:imprumut\w*|loan|lent|borrowed|credit (?:de nevoi|bancar|ipotecar)|rata la credit"
+        r"|un credit|a credit(?! note| card)|linie de credit|overdraft|descoperit de cont)\b"
     ),
     "internal": _rx(
         r"\b(?:bancomat\w*|atm|retragere\w*|am retras|retras|am scos (?:bani|numerar|cash|\d)"
+        r"|am ridicat (?:bani|numerar|cash)|ridicare (?:de )?numerar|cash(?:ed)? out"
         r"|withdrew|withdrawal|withdrawn|am depus|depunere|depus|deposited|cash deposit"
         r"|intre conturi|between (?:my )?accounts|alimentare cont|am alimentat contul|top[- ]?up"
         r"|schimb valutar|am schimbat|exchanged|currency exchange)\b"
@@ -515,6 +519,147 @@ _CUE_RX = {
         r"|milestone|retainer|sedinta|sesiune|session|work|munca|gig)\b"
     ),
 }
+
+# ---------------------------------------------------------------- direction of the money
+# The reader never guesses whether money came in or went out. A message is filed without a
+# question only when it has a recognised paying context (a pay verb, a known expense word,
+# a supplier document, a shop) or a recognised receiving context; everything else, and
+# every message whose signals conflict, gets the one-tap direction question.
+_PENSION_PAID = _rx(
+    r"\b(?:pensi\w* (?:facultativ\w*|privat\w*|ocupational\w*|paneuropean\w*)"
+    r"|pilon\w*(?: (?:3|iii|trei|_))?|pillar (?:3|iii|three|_)|pepp|fond\w* de pensii"
+    r"|contributi\w* (?:la |pentru |de )?(?:fondul de )?pensi\w*"
+    r"|(?:voluntary|private|personal|occupational) pension|pension (?:contribution|fund|plan"
+    r"|scheme))\b"
+)
+_PENSION_WORD = re.compile(r"pensi[ea]|pension")
+_INTEREST = _rx(
+    r"\b(?:dobanda|dobanzi|dobanzile|dobanzii|dobanzilor|(?<!of\x20)(?<!personal\x20)interest"
+    r"(?! in\b))\b"
+)
+_LOAN_CTX = _rx(
+    r"\b(?:credit\w*|imprumut\w*|loan|mortgage|ipotec\w*|leasing\w*|rata|ratei|ratele"
+    r"|instalment|installment)\b"
+)
+_LOAN_REPAY = _rx(
+    r"\b(?:rata|ratei|ratele|rate la|instalment|installment|repaid|repay\w*|rambursa\w*"
+    r"|am restituit|am platit|platit[ae]?|am achitat|achitat[ae]?|paid|payment|plata"
+    r"|principal\w*|mortgage payment)\b"
+)
+_PRINCIPAL = _rx(r"\b(?:principal\w*|capital\w*)\b")
+_OWN_MONEY = (
+    r"(?:banii mei|bani(?:i)? proprii|bani(?:i)? personali|economiile mele"
+    r"|economii(?:le)? personale|buzunarul meu|buzunar|contul (?:meu )?personal"
+    r"|(?:my )?own money|(?:my )?own funds|(?:my )?personal money|my savings"
+    r"|my (?:own )?pocket|personal funds|my personal account)"
+)
+_BIZ_ACCOUNT = (
+    r"(?:(?:in|pe|la) (?:contul|casa|casieria|cont)(?: (?:bancar|curent))?(?: (?:de|al|a|pentru))?"
+    r" (?:firm\w*|pfa|activitat\w*|afacer\w*|business)"
+    r"|(?:in|into|to) (?:the |my )?(?:business|company|pfa|work)(?: bank)? account)"
+)
+# "am pus 2000 lei din banii mei în contul PFA", "aport", "put my own money into the
+# business account": the owner's own money, neither income nor an expense.
+_OWN_MONEY_IN = _rx(
+    rf"\b{_OWN_MONEY}\b.*\b{_BIZ_ACCOUNT}\b|\b{_BIZ_ACCOUNT}\b.*\b{_OWN_MONEY}\b"
+    r"|\b(?:am pus|pus|am depus|depus|am bagat|bagat|am adus|am virat|am transferat"
+    r"|am alimentat|put|deposited|added|paid in|moved|transferred|topped up)\b.*\b"
+    + _BIZ_ACCOUNT
+    + r"\b|\baport\w*\b|\bcapital injection\b|\bowner'?s? contribution\b"
+)
+_MONEY_OBJ = r"(?:(?:\S+ )?(?:\d|[$€£])|(?:niste |some |the |my )?(?:bani\w*|suma|plata|avansul|restul|money|cash|funds))"
+# "mi-au pus 300 lei pe card": someone did something with money toward the user. The verb
+# is not one the reader knows, so the direction is asked; "mi-a luat / taxat / retras"
+# take money from the user and stay on the paying side.
+_DATIVE = _rx(
+    r"\b(?:mi|ne)[- ]?(?:au|a)(?![a-z]) (?:mai |si |tot |deja |iar )?(?P<v>[a-z]+) " + _MONEY_OBJ
+)
+_DATIVE_OUT = _ws(
+    "luat taxat retras oprit facturat cerut costat tras perceput scazut debitat blocat furat"
+    " mancat incasat"
+)
+_ME_EN = _rx(r"\b(?P<v>[a-z']+) me (?:(?:about|around|another) )?" + _MONEY_OBJ)
+_ME_OUT = _ws(
+    "cost costs charged charge charges billed fined ran took owes owe owed set for to with"
+    " from on at by and of invoiced"
+)
+_ARRIVED = _rx(
+    r"\b(?:au|a|s[- ]?au|s[- ]?a) (?:mai )?(?:venit|ajuns|aparut|sosit|picat|cazut|creditat"
+    r"|virat|transferat|depus) (?:in cont |pe card )?" + _MONEY_OBJ
+    + r"|\b(?:landed|arrived|came in|came through|showed up|credited|incoming)\b"
+    r"|\bhit my (?:account|card|bank)\b"
+)
+_FROM_ROLE = _rx(
+    r"\b(?:de la|din partea|from) (?:(?:un|o|the|a|an|my|our|niste|some) )?(?:client\w*"
+    r"|customer\w*|firma|firmei|firme|compani\w*|company|beneficiar\w*|partener\w*"
+    r"|angajator\w*|employer|cumparator\w*|buyer|pacient\w*|patient\w*|elev\w*|student\w*"
+    r"|cursant\w*|chirias\w*|tenant\w*)\b"
+)
+_FROM_NAME = re.compile(
+    r"(?<![\w])(?i:de la|din partea|from)\s+(?:(?i:dl|dna|domnul|doamna|mr|mrs|ms)\.?\s+)?"
+    r"(?P<name>[A-ZĂÂÎȘȚ][\w&'’.-]*(?:\s+[A-ZĂÂÎȘȚ][\w&'’.-]*)?)"
+)
+# A verb of taking whose object is the money itself: "am luat 500 lei de la ...".
+_TAKE_MONEY = _rx(
+    r"\b(?:am luat|luat|am ridicat|am strans|took|got|picked up|collected) " + _MONEY_OBJ
+)
+_MY_SHARE = _rx(
+    r"\b(?:partea mea|cota mea|contributia mea|jumatatea mea|my share|my part|my half|my cut"
+    r"|my portion|am dat eu|am platit eu|eu am dat|eu am platit|din care eu|mie mi[- ]a revenit"
+    r"|i paid|i covered|i chipped in|i put in)\b"
+)
+# A phone number is never an amount: "+40 722 123 456", "0722 123 456", "069 123 456".
+_PHONE = re.compile(
+    r"(?<![\w.,])(?:\+\d{1,3}[ .-]?\(?\d{2,3}\)?|\(?0\d{2,3}\)?)(?:[ .-]?\d{2,4}){2,3}"
+    r"(?![\d.,]*\d)(?!\s?(?:" + _CUR_ALT + r")\b)"
+)
+# "fără factură", "n-am bon", "no receipt": the word names a document that does not exist.
+_NO_DOC = _rx(
+    r"\b(?:fara|n[- ]?am|nu am|nu are|lipsa|no|without(?: an?)?|lost the|am pierdut)"
+    r" (?:niciun |nicio |vreun |vreo |primit |any )?(?:factur\w*|bon\w*|contract\w*"
+    r"|chitant\w*|receipt|invoice|document\w*|paperwork)\b"
+)
+_PILLAR_NO = _rx(r"\b(?:pilon(?:ul)?|pillar) ([1-3])\b")
+_FEE_WORD = _rx(r"\b(?:comision\w*|fees?|charged me|taxa de|commission)\b")
+_DIRECTION_WHY = frozenset({"direction", "direction_interest", "direction_loan", "direction_own"})
+
+
+def _known_expense_word(whole: str) -> bool:
+    """True when the rule data knows a word of the message as something one pays for."""
+    try:
+        from app.pfa import classifier
+        from app.pfa.rules import available_years
+
+        return bool(classifier._best_matches(whole, max(available_years())))
+    except Exception:  # noqa: BLE001 - the reader must work without the rule data
+        return False
+
+
+def _from_someone(work: str, disp: str) -> bool:
+    """ "de la clientul X", "from Maria": money that comes from another person or firm."""
+    if _FROM_ROLE.search(work):
+        return True
+    for m in _FROM_NAME.finditer(disp):
+        first = normalize(m.group("name")).split()[0].strip(".,'")
+        whole_name = normalize(m.group("name")).strip(".,'")
+        if first in _NOT_NAME or first in _BRANDS or whole_name in _BRANDS:
+            continue
+        if HOLDER_RE.match(first) or HOLDER_RE.match(whole_name):
+            continue
+        return True
+    return False
+
+
+def _toward_user(work: str) -> bool:
+    """Wording that says someone moved money toward the user, with a verb not known."""
+    m = _DATIVE.search(work)
+    if m and m.group("v") not in _DATIVE_OUT:
+        return True
+    m = _ME_EN.search(work)
+    if m and m.group("v") not in _ME_OUT:
+        return True
+    return bool(_ARRIVED.search(work))
+
 
 _NEG_RE = _rx(
     r"\b(?:inca nu|nu|n|not|never|didn'?t|haven'?t|hasn'?t|did not|have not|has not|fara sa)[- ]"
@@ -611,7 +756,7 @@ _UNIT_RE = re.compile(
     r"|points|inch|inci|mp|kw|kwh|w\b)(?![a-z])"
 )
 _NOT_AMOUNT_BEFORE = re.compile(
-    r"(?:\bx|\bnr\.?|#|\bstr\.?|\bstrada|\bbloc|\bap\.?|\betaj\w*"
+    r"(?:\bx|\bnr\.?|#|\bstr\.?|\bstrada|\bbloc|\bap\.?|\betaj\w*|\bpilon(?:ul)?|\bpillar"
     r"|\bcamera|\blocul|\broom|\banul|\byear|\bin|\bversiunea|\bv\.?|\biphone|\bwindows"
     r"|\bgalaxy|\boffice)\s?$"
 )
@@ -760,6 +905,7 @@ for _disp, _aliases in (
 ):
     for _a in _aliases.split("|"):
         _BRANDS[_a] = _disp
+_BRAND_NAMES = frozenset(_BRANDS.values())
 _BRAND_AMBIGUOUS = _ws("mol metro orange apple bolt profi penny zoom slack notion ing")
 _BRAND_RE = re.compile(
     r"(?<![a-z0-9])(?:(?P<prep>de la|la|din|at|from|pe|to) )?(?P<b>"
@@ -839,6 +985,9 @@ class _Piece:
     dm_only: _Amt | None = None
     has_things: bool = False
     late: list[tuple[int, int]] = field(default_factory=list)
+    work: str = ""  # the piece as typed (normalized), before anything was blanked
+    offset: int = 0  # where the piece starts in the whole message
+    no_doc: bool = False  # "fără factură": a missing document was named
 
 
 _DESC_DROP = _ws(
@@ -930,6 +1079,21 @@ def _analyse(work: str, disp: str, hard: int, today: date, lei: str) -> _Piece:
             piece.cues.add(name)
     if "bill" in piece.cues:
         piece.cues.discard("received")
+    piece.work = work
+    if _PENSION_PAID.search(work):
+        # A contribution to a pension fund is money paid, whatever the word "pensie" says.
+        if all(_PENSION_WORD.fullmatch(m.group(0)) for m in _CUE_RX["pure"].finditer(work)):
+            piece.cues.discard("pure")
+        piece.cues.add("expense")
+    if "internal" in piece.cues and _FEE_WORD.search(work):
+        piece.cues.discard("internal")  # the fee for a withdrawal is an ordinary expense
+    if _INTEREST.search(work):
+        piece.cues.add("interest")
+    if _OWN_MONEY_IN.search(work):
+        piece.cues.add("own_in")
+    if _NO_DOC.search(buf.work):
+        piece.no_doc = True
+        buf.scan(_NO_DOC, lambda m: True)
 
     m = _TAX_ID.search(buf.work)
     if m:
@@ -1043,6 +1207,18 @@ def _analyse(work: str, disp: str, hard: int, today: date, lei: str) -> _Piece:
             chosen = strong[-1:]
             piece.ambiguous = True
 
+    share = _MY_SHARE.search(work)
+    if share and len(ams) >= 2:
+        # A total and the user's own share: only the share was paid by the user.
+        later = [a for a in ams if a.start >= share.end()]
+        pick = later[0] if later else [a for a in ams if a.start < share.start()][-1]
+        chosen, piece.partial, piece.ambiguous = [pick], False, False
+    elif len(ams) >= 2 and with_cur and _INTEREST.search(work) and _LOAN_CTX.search(work):
+        # "rată 1200 lei din care dobândă 300 lei": both amounts are kept and split later.
+        both = [a for a in ams if a.cur or not a.weak][:2]
+        if len(both) == 2:
+            chosen, piece.partial, piece.ambiguous = both, False, False
+
     if piece.each and len(chosen) == 1:
         q = _EACH_QTY.search(buf.work[:chosen[0].start])
         if q and int(q.group(1)) >= 1:
@@ -1080,7 +1256,8 @@ def is_own_account_move(text: str) -> bool:
     whose source and destination are both the user's own (the rule is in ``own_moves``)."""
     whole = normalize(text or "")
     return any(
-        bool(_CUE_RX["internal"].search(line)) or is_own_move(line)
+        (bool(_CUE_RX["internal"].search(line)) and not _FEE_WORD.search(line))
+        or is_own_move(line)
         for line in whole.splitlines()
         if line.strip()
     )
@@ -1092,6 +1269,8 @@ def _never_file_an_own_move(text: str, result: ReadResult) -> ReadResult:
     withdrawal. Applies to every user, whatever the country."""
     if not result.entries or not is_own_account_move(text):
         return result
+    if result.question_ro == _Q["direction_own"][0]:
+        return result  # the owner's own money put into the business: its own question
     return _unsure("internal", result.entries)
 
 
@@ -1173,21 +1352,70 @@ _Q = {
         "Totalul nu se potrivește cu suma pozițiilor. Care sunt sumele corecte?",
         "The total does not match the sum of the items. What are the right amounts?",
     ),
+    "direction": (
+        "Nu sunt sigur dacă banii au intrat sau au ieșit. Ce este suma aceasta?",
+        "I am not sure whether this money came in or went out. What is this amount?",
+    ),
+    "direction_interest": (
+        (
+            "Dobândă: primită sau plătită? Dobânda primită de la bancă pentru contul "
+            "activității intră în venitul brut (Norme metodologice, Titlul IV, pct. 7 alin. "
+            "(1)); cea de la un cont personal nu ține de activitate; dobânda plătită la un "
+            "credit bancar pentru activitate este cheltuială. Ce este suma aceasta?"
+        ),
+        (
+            "Interest: received or paid? Interest received from the bank on the business "
+            "account is gross income (Norms, Title IV, pct. 7 (1)); interest on a personal "
+            "account is not part of the business; interest paid on a bank loan taken for the "
+            "business is an expense. What is this amount?"
+        ),
+    ),
+    "direction_loan": (
+        (
+            "Împrumut sau credit: banii primiți ca împrumut nu sunt venit, iar suma "
+            "împrumutată dată înapoi nu este cheltuială (Cod fiscal art. 68 alin. (3) lit. b), "
+            "alin. (7) lit. g)). Ce este suma aceasta?"
+        ),
+        (
+            "A loan: money received as a loan is not income and the principal paid back is "
+            "not an expense (Fiscal Code art. 68 (3) b), (7) g)). What is this amount?"
+        ),
+    ),
+    "direction_own": (
+        (
+            "Par bani proprii puși în activitate (aport): nu sunt nici venit, nici cheltuială "
+            "(Cod fiscal art. 68 alin. (3) lit. a)). Ce este suma aceasta?"
+        ),
+        (
+            "This looks like your own money put into the business: neither income nor an "
+            "expense (Fiscal Code art. 68 (3) a)). What is this amount?"
+        ),
+    ),
 }
 _NOT = ReadResult(status="not_an_entry")
 
 
 def _unsure(key: str, entries: tuple[Entry, ...] = ()) -> ReadResult:
     ro, en = _Q[key]
-    return ReadResult(status="unsure", entries=entries, question_ro=ro, question_en=en)
+    ask = "direction" if key in _DIRECTION_WHY else None
+    return ReadResult(status="unsure", entries=entries, question_ro=ro, question_en=en, ask=ask)
 
 
 def _decide(cues: set[str]) -> tuple[str, str | None]:
     inc, rec, exp = "income" in cues, "received" in cues, "expense" in cues
+    guess = "income" if inc or rec else "expense"
+    if "own_in" in cues:
+        return "income", "direction_own"
+    if "interest" in cues:
+        if "loan_ctx" in cues and not (inc or rec):
+            return "expense", None  # interest paid on a loan
+        return guess, "direction_interest"
     if "internal" in cues:
-        return ("income" if inc or rec else "expense"), "internal"
+        return guess, "internal"
     if "loan" in cues:
-        return ("income" if inc or rec else "expense"), "nonbiz"
+        if "repay" in cues and not (inc or rec):
+            return "expense", None  # an instalment paid: the rules say how it is filed
+        return guess, "direction_loan"
     if "pure" in cues and (inc or rec or not exp):
         return "income", "nonbiz"
     if "soft" in cues and (inc or rec):
@@ -1263,9 +1491,18 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
     past = bool(_PAST_RE.search(whole))
     if _NEG_RE.search(whole):
         return _NOT
-    plan = bool(_PLAN_RE.search(whole)) and not past
+    plan_words = [m.group(0) for m in _PLAN_RE.finditer(whole)]
+    if _OWN_MONEY_IN.search(whole):
+        # "din economiile mele în contul PFA": the savings are the source, not a plan.
+        plan_words = [w for w in plan_words if not re.fullmatch(r"economi\w+|savings?", w)]
+    plan = bool(plan_words) and not past
 
     buf = _Buf(whole, raw)
+    had_phone = bool(_PHONE.search(buf.work))
+    buf.scan(_PHONE, lambda m: True)
+    for m in _PILLAR_NO.finditer(buf.work):
+        # "pilon 3" names the pension pillar: the digit is never an amount or part of one.
+        buf.work = buf.work[:m.start(1)] + "_" + buf.work[m.end(1):]
     _number_words(buf)
 
     # Split into pieces: hard separators always, "si/and" only between two amounts.
@@ -1292,6 +1529,7 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
     for a, b, h in bounds:
         if buf.work[a:b].strip():
             pieces.append(_analyse(buf.work[a:b], buf.disp[a:b], h, today, lei))
+            pieces[-1].offset = a
 
     if not pieces:
         return _NOT
@@ -1324,6 +1562,16 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
         for p in pieces:
             if is_year(p):
                 p.items = []
+
+    # A total and "my share" in different pieces: one expense, of the share.
+    share = _MY_SHARE.search(buf.work)
+    priced = [(p.offset + a.start, p, a) for p in pieces for a in p.items]
+    if share and len(priced) >= 2:
+        later = [x for x in priced if x[0] >= share.end()]
+        _, keep_piece, keep_item = min(later) if later else max(priced)
+        for p in pieces:
+            p.items = [keep_item] if p is keep_piece else []
+            p.total = False
 
     # Totals: "hartie 50, toner 200, total 250" -> two entries, the total is a check.
     totals = [p for p in pieces if p.items and p.total]
@@ -1361,6 +1609,8 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
                 raw=raw,
             )
             return _unsure("doc_or_amount", (guess,))
+        if had_phone:
+            return _NOT  # a phone number is not an amount: nothing to ask about
         if all_cues & {"income", "received", "expense", "bill"} and not _no_money_word(whole):
             return _unsure("no_amount")
         return _NOT
@@ -1393,10 +1643,21 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
     prev_date: date | None = None
     first_date = next((c.first("when") for c in clusters if c.first("when")), None)
     payments = {p.payment for p in pieces if p.payment}
+    context: set[str] = set()
+    if _LOAN_CTX.search(buf.work):
+        context.add("loan_ctx")
+    if _LOAN_REPAY.search(buf.work):
+        context.add("repay")
+    split = _split_loan_instalment(clusters, buf.work, context, all_cues)
+    known_word = _known_expense_word(whole)
+    from_someone = _from_someone(buf.work, buf.disp)
 
     for c in clusters:
-        cues = c.cues()
-        if cues & {"income", "received", "issued", "expense", "bill", "pure", "loan", "internal"}:
+        cues = c.cues() | context
+        if cues & {
+            "income", "received", "issued", "expense", "bill", "pure", "loan", "internal",
+            "interest", "own_in",
+        }:
             kind, why = _decide(cues)
             prev_kind = (kind, why)
         elif prev_kind:
@@ -1459,6 +1720,11 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
             if n_words == 0 and not (cues or doc_type or party):
                 why = "what"
 
+        if split:
+            kind, why = "expense", None
+        elif why is None and kind == "expense":
+            why = _direction_problem(c, cues, buf.work, from_someone, known_word)
+
         if not desc:
             if kind == "income":
                 bits = ["Încasare"]
@@ -1504,6 +1770,88 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
     if problem:
         return _unsure(problem, tuple(entries))
     return ReadResult(status="entries", entries=tuple(entries))
+
+
+_INCOME_NOUN = _rx(
+    r"\b(?:avans\w*|advance|acont\w*|arvuna|onorari\w*|transa|milestone|retainer|royalt\w*"
+    r"|drepturi de autor|tips?|bacsis|proiect\w*|project|prestar\w*|prestat\w*|lucrare\w*"
+    r"|colaborare|freelance\w*|gig)\b"
+)
+
+
+# "am trimis 1200 lei către Acme SRL", "transferred 300 EUR to the supplier": the user sent
+# money to someone else.
+_SENT_OUT = _rx(
+    r"\b(?:am trimis|am virat|am transferat|am expediat|i sent|sent|i transferred|transferred"
+    r"|i wired|wired)\b.*\b(?:catre|lui|doamnei|domnului|to|pe cardul lui)\b"
+)
+_CLAUSE = _rx(
+    r"\b(?:am|ai|a|au|ati|m[- ]?am|s[- ]?a|s[- ]?au|mi[- ]?a|mi[- ]?au|ne[- ]?a|ne[- ]?au|i[- ]?am"
+    r"|l[- ]?am|le[- ]?am|ti[- ]?am|v[- ]?am|mi[- ]?am|ne[- ]?am) (?:mai |si |tot |deja |iar )?"
+    r"[a-z]{2,}(?:at|ut|it|as|us|is|pt|rt|nt|s)\b"
+    r"|\b(?:i|we|he|she|they|client|customer|someone|somebody)(?:'ve| have| has| had|'d)?"
+    r" (?!am\b)[a-z]{3,}"
+    r"|\b[a-z]{3,}ed (?:me|him|her|them|us|my|the|an?|\d)"
+)
+
+
+def _direction_problem(
+    cluster: _Cluster, cues: set[str], work: str, from_someone: bool, known_word: bool
+) -> str | None:
+    """Why an amount read as a payment may not be one; None when the paying context is clear."""
+    loan_paid = "loan_ctx" in cues and ("interest" in cues or "repay" in cues)
+    if "expense" in cues or "bill" in cues or loan_paid or _SENT_OUT.search(work):
+        # "am luat 500 lei de la client": a verb of taking money, from someone else.
+        return "direction" if from_someone and _TAKE_MONEY.search(work) else None
+    if from_someone or _toward_user(work) or _INCOME_NOUN.search(work):
+        return "direction"
+    parts = [cluster.head, *cluster.extra]
+    paying = known_word or any(
+        p.has_things or p.no_doc or p.doc_type == "bon" or p.party in _BRAND_NAMES for p in parts
+    )
+    # A bare "thing + amount" ("pâine 6", "tuns 60 lei") is the everyday way to note a
+    # purchase and stays a payment; a sentence built on a verb the reader does not know
+    # ("mi-au decontat ...", "they zelled ...") is not guessed.
+    return None if paying or not _CLAUSE.search(work) else "direction"
+
+
+def _split_loan_instalment(
+    clusters: list[_Cluster], work: str, context: set[str], all_cues: set[str]
+) -> bool:
+    """ "rată credit 1200 lei din care dobândă 300 lei": two payments, the principal (not an
+    expense, Cod fiscal art. 68 alin. (7) lit. g)) and the interest (an expense, Norme pct. 7
+    alin. (5) lit. e)). Returns True when the two amounts were recognised and split."""
+    if len(clusters) != 2 or "loan_ctx" not in context or not _INTEREST.search(work):
+        return False
+    if all_cues & {"income", "received"}:
+        return False
+
+    def is_interest(c: _Cluster) -> bool:
+        items = sorted(c.head.items, key=lambda a: a.start)
+        before_items = [a for a in items if a.end <= c.item.start]
+        after_items = [a for a in items if a.start >= c.item.end]
+        start = before_items[-1].end if before_items else 0
+        end = after_items[0].start if after_items else len(c.head.work)
+        if _INTEREST.search(c.head.work[start:c.item.start]):
+            return True
+        return bool(
+            re.match(
+                r"\W*(?:de |in |as |ca |e |este |is |of |reprezinta )?(?:dobanda|dobanzi|interest)",
+                c.head.work[c.item.end:end],
+            )
+        )
+
+    marks = [is_interest(c) for c in clusters]
+    if marks.count(True) != 1:
+        return False
+    interest, other = clusters[marks.index(True)], clusters[marks.index(False)]
+    principal = other.item.val if _PRINCIPAL.search(work) else other.item.val - interest.item.val
+    if principal <= 0:
+        return False
+    other.item.val = principal
+    other.item.desc = "Rată credit, principal (fără dobândă)"
+    interest.item.desc = "Dobândă credit (din rată)"
+    return True
 
 
 def _no_money_word(whole: str) -> bool:
