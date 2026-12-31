@@ -9,12 +9,15 @@ from decimal import Decimal
 
 import pytest
 
-from app.pfa.register import build_fiscal_register, estimate_taxes
+from app.pfa.register import build_fiscal_register, cass_waiver_salary, estimate_taxes
 from app.pfa.types import Profile, Record
 
 D = Decimal
 PROFILE = Profile(tax_year=2026)
 INSURED = Profile(tax_year=2026, has_other_insurance=True)
+PENSIONER = Profile(tax_year=2026, has_other_insurance=True, pensioner=True)
+EMPLOYEE_HIGH = Profile(tax_year=2026, has_other_insurance=True, salary_at_least_6_min_wages=True)
+EMPLOYEE_LOW = Profile(tax_year=2026, has_other_insurance=True, salary_at_least_6_min_wages=False)
 
 
 def register_with_net(net: str, profile: Profile = PROFILE):
@@ -122,6 +125,8 @@ def test_worked_example_above_the_cass_cap():
 
 
 def test_the_cass_difference_is_not_deducted_from_taxable_income():
+    """Cod fiscal art. 174 alin. (6): below 6 minimum wages the difference up to the CASS
+    on 6 minimum wages is owed; art. 118 alin. (2³): that difference is not deducted."""
     # Net 10,000: CASS 1,000 on income + 1,430 difference. Taxable = 10,000 − 0 − 1,000 = 9,000.
     taxes = estimate("10000")
     assert taxes.cas == D("0") and taxes.cas_optional
@@ -129,28 +134,57 @@ def test_the_cass_difference_is_not_deducted_from_taxable_income():
     assert taxes.taxable_income == D("9000")
     assert taxes.income_tax == D("900")
     assert taxes.total == D("3330")
-    assert "cass_difference" in [flag.code for flag in taxes.flags]  # C1 rule: shown to check
+    assert "cass_difference" not in [flag.code for flag in taxes.flags]  # confirmed rule
+    step = next(step for step in taxes.steps if step.key == "cass_difference")
+    assert "art. 174 alin. (6)" in step.legal_ref
 
 
-def test_person_with_other_insurance_does_not_get_the_cass_top_up_and_is_told_to_check():
-    taxes = estimate("10000", INSURED)
-    assert (taxes.cass_on_income, taxes.cass_difference, taxes.cass) == (
-        D("1000"),
-        D("0"),
-        D("1000"),
-    )
-    assert taxes.income_tax == D("900")
-    assert taxes.total == D("1900")
-    flag = next(flag for flag in taxes.flags if flag.code == "other_insurance")
-    assert "1.430,00" in flag.text_ro and "De verificat" in flag.text_ro
-    assert "checked" in flag.text_en
-    # Above the floor nothing changes, but the unconfirmed CAS position is still flagged.
-    high = estimate("78400", INSURED)
-    assert (high.cas, high.cass, high.income_tax) == (D("12150"), D("7840"), D("5841"))
-    assert "other_insurance" in [flag.code for flag in high.flags]
+def test_pensioner_owes_no_cas_and_no_cass_top_up():
+    """Cod fiscal art. 150 alin. (1): pensioners owe no CAS on income from independent
+    activities; art. 174 alin. (7) lit. b): no CASS top-up with pension income."""
+    low = estimate("10000", PENSIONER)
+    assert (low.cas, low.cass_on_income, low.cass_difference) == (D("0"), D("1000"), D("0"))
+    assert low.cas_exempt and low.cass_difference_waived
+    assert (low.income_tax, low.total) == (D("900"), D("1900"))
+    # Above the CAS threshold an ordinary person owes 12,150 CAS; a pensioner owes none,
+    # so the taxable income is 60,000 − 6,000 CASS = 54,000.
+    high = estimate("60000", PENSIONER)
+    assert (high.cas, high.cass, high.income_tax) == (D("0"), D("6000"), D("5400"))
+    assert estimate("60000").cas == D("12150")
+    cas = next(step for step in high.steps if step.key == "cas")
+    assert "art. 150 alin. (1)" in cas.legal_ref
+    assert not high.flags
+
+
+def test_employee_owes_cas_and_the_top_up_depends_on_the_salary():
+    """Cod fiscal art. 150 alin. (1)–(2): an employee owes CAS like anyone else;
+    art. 174 alin. (7) lit. a): no CASS top-up when the salary is at least 6 minimum wages."""
+    assert estimate("60000", EMPLOYEE_HIGH).cas == D("12150")
+    high = estimate("10000", EMPLOYEE_HIGH)
+    assert (high.cass_difference, high.cass, high.total) == (D("0"), D("1000"), D("1900"))
+    assert high.cass_difference_waived and not high.flags
+    low = estimate("10000", EMPLOYEE_LOW)
+    assert (low.cass_difference, low.cass, low.total) == (D("1430"), D("2430"), D("3330"))
+    assert not low.cass_difference_waived and not low.flags
+    # Salary level not stated: the top-up is kept and the user is told how to answer.
+    unknown = estimate("10000", INSURED)
+    assert unknown.cass_difference == D("1430")
+    flag = next(flag for flag in unknown.flags if flag.code == "salary_level_unknown")
+    assert "/profil" in flag.text_ro and "24.300" in flag.text_ro
+    assert "art. 174 alin. (6)–(7)" in flag.legal_ref
+    # Above the floor the salary level changes nothing.
+    assert not estimate("78400", INSURED).flags
+
+
+def test_cass_waiver_salary_is_six_minimum_wages():
+    assert cass_waiver_salary(2026) == D("24300")
+    assert cass_waiver_salary() == D("24300")
+    assert cass_waiver_salary(1999) == D("24300")  # no data for the year: the latest rules
 
 
 def test_loss_year():
+    """Cod fiscal art. 174 alin. (2): a year with a fiscal loss owes no CASS (insurance is
+    optional, art. 180 alin. (1)); nothing else is owed either."""
     taxes = estimate("-5000")
     assert taxes.net_income == D("-5000")
     assert (taxes.cas, taxes.cass_on_income, taxes.taxable_income, taxes.income_tax) == (
@@ -159,32 +193,47 @@ def test_loss_year():
         D("0"),
         D("0"),
     )
-    assert taxes.cass_difference == D("2430")
-    assert taxes.total == D("2430")
-    codes = [flag.code for flag in taxes.flags]
-    assert "cass_loss_year" in codes  # the notes do not spell out the loss case
+    assert taxes.cass_difference == D("0")
+    assert taxes.total == D("0")
+    assert taxes.cass_not_owed
+    assert not taxes.flags
     assert taxes.steps[0].label_ro == "Pierdere netă anuală"
-    insured = estimate("-5000", INSURED)
-    assert insured.total == D("0")
+    step = next(step for step in taxes.steps if step.key == "cass_difference")
+    assert step.amount == D("0")
+    assert "art. 174 alin. (2)" in step.legal_ref and "art. 180" in step.legal_ref
+    assert "opțional" in step.how_ro and "optional" in step.how_en
+    assert estimate("-5000", INSURED).total == D("0")
 
 
 def test_zero_income_year():
+    """Cod fiscal art. 174 alin. (2): net income of zero owes no CASS."""
     taxes = estimate("0")
-    assert (taxes.cas, taxes.income_tax, taxes.cass) == (D("0"), D("0"), D("2430"))
+    assert (taxes.cas, taxes.income_tax, taxes.cass, taxes.total) == (D("0"),) * 4
+    assert taxes.cass_not_owed
+    # One leu of net income is enough for the minimum base to apply (art. 174 alin. (6)).
+    assert estimate("1").cass == D("2430")
 
 
 def test_taxable_income_never_goes_below_zero():
     # At exactly 48,600: CAS 12,150 + CASS 4,860 → taxable 31,590.
     assert estimate("48600").taxable_income == D("31590")
-    # Losses carried forward (unconfirmed rule): at most 70% of net income, flagged.
+    # Losses carried forward (Cod fiscal art. 118 alin. (4)): at most 70% of net income.
     taxes = estimate("60000", carried_losses=D("100000"))
     assert taxes.carried_losses_used == D("42000")
     assert taxes.taxable_income == D("0")  # 60,000 − 42,000 − 12,150 − 6,000 < 0
     assert taxes.income_tax == D("0")
-    assert "carried_losses" in [flag.code for flag in taxes.flags]
+    step = next(step for step in taxes.steps if step.key == "carried_losses")
+    assert "art. 118 alin. (4)" in step.legal_ref
     small = estimate("60000", carried_losses=D("1000"))
     assert small.carried_losses_used == D("1000")
     assert small.taxable_income == D("40850")
+
+
+def test_carried_losses_come_from_the_profile():
+    profile = Profile(tax_year=2026, carried_losses=D("1000"))
+    taxes = estimate("60000", profile)
+    assert taxes.carried_losses_used == D("1000")
+    assert taxes.taxable_income == D("40850")
 
 
 def test_steps_explain_the_arithmetic_in_order():

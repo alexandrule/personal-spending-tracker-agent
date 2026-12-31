@@ -2,12 +2,17 @@
 
 The first question ("România / Moldova") is asked only when more than one country is
 registered in the core; with one country it is skipped. The questions after it are the
-ones the chosen country lists in ``Country.onboarding``.
+ones the chosen country lists in ``Country.onboarding``, plus the ones it lists for the
+chosen regime in ``Country.onboarding_by_regime`` (asked right after the regime).
+
+A country with ``regime_help_ro`` answers "Nu știu" with a short description of its
+regimes and asks again; "continue without a regime" then stores the regime "unknown".
 """
 
 from typing import Any
 
 from app.models.pfa_user import PfaUser
+from app.services.pfa import profile
 from app.services.pfa.core import PfaCore
 from app.services.pfa.texts import t
 
@@ -15,9 +20,13 @@ STATE_COUNTRY = "country"
 STATE_REGIME = "regime"
 STATE_VAT = "vat"
 STATE_INSURANCE = "insurance"
+STATE_SALARY = profile.STATE_SALARY  # asked after "Angajat" at the insurance question
+STATE_EMPLOYEE = "employee"  # asked for some regimes only; stores has_other_insurance
+STATE_PENSIONER = "pensioner"  # asked for some regimes only; stores pensioner
 STATE_DONE = "done"
 
 REGIME_UNKNOWN = "unknown"
+REGIME_SKIP = "skip"  # the "continue without a regime" button under the regime help
 
 
 def _keyboard(*buttons: tuple[str, str]) -> dict[str, Any]:
@@ -43,13 +52,26 @@ def first_state(core: PfaCore) -> str:
     return steps[0] if steps else STATE_DONE
 
 
+def _country_steps(country: Any, regime: str) -> list[str]:
+    """The country's questions, with the chosen regime's own questions after the regime."""
+    order = list(country.onboarding)
+    extra = list((country.onboarding_by_regime or {}).get(regime, ()))
+    if extra and STATE_REGIME in order:
+        position = order.index(STATE_REGIME) + 1
+        order[position:position] = extra
+    return order
+
+
 def steps(user: PfaUser, core: PfaCore) -> list[str]:
     """Every question this user is asked, in order."""
     asked = [STATE_COUNTRY] if len(core.countries) > 1 else []
     if user.onboarding_state == STATE_COUNTRY:
         # The country is not chosen yet: the rest depends on it.
         return asked + list(core.country(core.default_country).onboarding)
-    return asked + list(core.country(user.country).onboarding)
+    if user.onboarding_state == STATE_REGIME:
+        # The regime is not chosen yet: its own questions are not known.
+        return asked + list(core.country(user.country).onboarding)
+    return asked + _country_steps(core.country(user.country), user.regime)
 
 
 def is_first_question(user: PfaUser, core: PfaCore) -> bool:
@@ -81,12 +103,41 @@ def question(user: PfaUser, core: PfaCore) -> tuple[str, dict[str, Any]] | None:
     if state == STATE_VAT:
         return number + t(lang, "q_vat"), _yes_no(lang, "ob:vat")
     if state == STATE_INSURANCE:
-        return number + t(lang, "q_insurance"), _yes_no(lang, "ob:insurance")
+        # Nu / Angajat / Pensionar (the facts the contribution rules read).
+        text, markup = profile.insurance_question(lang)
+        return number + text, markup
+    if state == STATE_SALARY:
+        floor = core.salary_floor(user.country)
+        if floor is not None:
+            return profile.salary_question(lang, floor)
+    if state == STATE_EMPLOYEE:
+        return number + t(lang, "q_employee"), _yes_no(lang, "ob:employee")
+    if state == STATE_PENSIONER:
+        return number + t(lang, "q_pensioner"), _yes_no(lang, "ob:pensioner")
     return None
 
 
+def regime_help(
+    user: PfaUser, core: PfaCore, step: str, value: str
+) -> tuple[str, dict[str, Any]] | None:
+    """The answer to "Nu știu" for a country that describes its regimes: the description,
+    then the same regimes again and a button to continue without one. None otherwise."""
+    if step != STATE_REGIME or user.onboarding_state != STATE_REGIME or value != REGIME_UNKNOWN:
+        return None
+    country = core.country(user.country)
+    lang = user.language
+    text = country.regime_help_en if lang == "en" else country.regime_help_ro
+    if not text:
+        return None
+    buttons = [
+        (r.label_en if lang == "en" else r.label_ro, f"ob:regime:{r.key}") for r in country.regimes
+    ]
+    buttons.append((t(lang, "btn_regime_skip"), f"ob:regime:{REGIME_SKIP}"))
+    return text, _keyboard(*buttons)
+
+
 def _next_state(user: PfaUser, core: PfaCore, after: str) -> str:
-    order = list(core.country(user.country).onboarding)
+    order = _country_steps(core.country(user.country), user.regime)
     if after == STATE_COUNTRY:
         return order[0] if order else STATE_DONE
     position = order.index(after) + 1
@@ -103,13 +154,24 @@ def apply_answer(user: PfaUser, core: PfaCore, step: str, value: str) -> bool:
         user.country = value
     elif step == STATE_REGIME:
         country = core.country(user.country)
+        if value == REGIME_SKIP and country.regime_help_ro:
+            value = REGIME_UNKNOWN
         if value != REGIME_UNKNOWN and country.regime(value) is None:
             return False
         user.regime = value
     elif step == STATE_VAT and value in ("0", "1"):
         user.vat_payer = value == "1"
-    elif step == STATE_INSURANCE and value in ("0", "1"):
+    elif step == STATE_INSURANCE and profile.apply_insurance(user, value):
+        if value == profile.INSURANCE_EMPLOYEE and core.salary_floor(user.country) is not None:
+            # One more tap for an employee: does the salary reach the waiver level?
+            user.onboarding_state = STATE_SALARY
+            return True
+    elif step == STATE_SALARY and profile.apply_salary(user, value):
+        step = STATE_INSURANCE  # the salary question belongs to the insurance step
+    elif step in (STATE_INSURANCE, STATE_EMPLOYEE) and value in ("0", "1"):
         user.has_other_insurance = value == "1"
+    elif step == STATE_PENSIONER and value in ("0", "1"):
+        user.pensioner = value == "1"
     else:
         return False
     user.onboarding_state = _next_state(user, core, step)
@@ -125,6 +187,7 @@ def done_text(user: PfaUser, core: PfaCore, trial_days: int) -> str:
         if note:
             lines.append(note)
     elif user.regime == REGIME_UNKNOWN:
-        lines.append(t(lang, "note_unknown"))
+        described = core.country(user.country).regime_help_ro
+        lines.append(t(lang, "note_unknown_described" if described else "note_unknown"))
     lines.append(t(lang, "name_hint"))
     return "\n\n".join(lines)

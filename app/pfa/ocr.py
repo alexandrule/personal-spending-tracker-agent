@@ -28,7 +28,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
-from app.pfa.receipts import read_receipt_text
+from app.pfa.receipts import names_ron_explicitly, read_receipt_text
 from app.pfa.types import Entry, ReadResult
 
 _Q_TYPE = (
@@ -384,19 +384,28 @@ async def read_receipt_image(
 
     ``lei_means`` is the currency of a receipt printed in "lei" for this user ("RON" for
     Romania, "MDL" for Moldova). The receipt readers report lei as RON; for another
-    meaning the entries are relabelled here.
-    NOTE FOR MOLDOVA: the readers do not tell "RON" from "lei" apart, so with
-    ``lei_means="MDL"`` a receipt that says RON explicitly is relabelled too.
+    meaning the entries are relabelled here, except a document whose own text says "RON"
+    or "lei românești": that one stays in RON and the caller converts it.
+    Limit: a vision model answers only a currency code, so its "RON" cannot be told from
+    bare "lei" and is relabelled.
     """
     result = await _read_receipt_image(image_bytes, mime, today, engines)
     wanted = (lei_means or "RON").strip().upper()
     if wanted == "RON" or not result.entries:
         return result
     entries = tuple(
-        replace(entry, currency=wanted) if entry.currency == "RON" else entry
+        replace(entry, currency=wanted)
+        if entry.currency == "RON" and not _text_says_ron(entry.raw)
+        else entry
         for entry in result.entries
     )
     return replace(result, entries=entries)
+
+
+def _text_says_ron(raw: str) -> bool:
+    """The entry came from OCR text (not a vision model's JSON answer) that names RON."""
+    text = (raw or "").lstrip()
+    return bool(text) and not text.startswith("{") and names_ron_explicitly(text)
 
 
 async def _read_receipt_image(

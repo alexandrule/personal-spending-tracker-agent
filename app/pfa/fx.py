@@ -2,7 +2,8 @@
 
 ``rate(currency, on_date, base)`` looks up the provider registered for ``base`` (see the
 provider registry at the end of the file). Base RON is served by the National Bank of
-Romania (BNR) public XML feeds described below.
+Romania (BNR) public XML feeds described below; base MDL by the National Bank of Moldova
+(BNM) feed described in its own section.
 
 Feeds (same XML shape, a ``Cube`` per banking day with ``Rate`` children):
 
@@ -192,6 +193,103 @@ async def _bnr_rate(currency: str, on_date: date) -> Decimal | None:
     return await _default.rate(currency, on_date)
 
 
+# --------------------------------------------------------------------------- BNM (MDL)
+#
+# National Bank of Moldova, official exchange rates, one document per calendar day:
+#   https://www.bnm.md/en/official_exchange_rates?get_xml=1&date=DD.MM.YYYY
+# <ValCurs Date="30.12.2026"><Valute><CharCode>EUR</CharCode><Nominal>1</Nominal>
+# <Value>20.0250</Value></Valute>...</ValCurs>: ``Value`` is lei for ``Nominal`` units,
+# so MDL per one unit = Value / Nominal. Weekends are served with their own date, so
+# there is no fallback to an earlier day: a document for another date is not used.
+BNM_URL = "https://www.bnm.md/en/official_exchange_rates?get_xml=1&date={day}"
+BNM_FIRST_YEAR = 1994  # the leu was introduced in November 1993
+
+
+def bnm_url(on_date: date) -> str:
+    return BNM_URL.format(day=on_date.strftime("%d.%m.%Y"))
+
+
+def parse_bnm(xml_text: str | bytes) -> tuple[date | None, dict[str, Decimal]]:
+    """Parse one BNM document into ``(its date, {currency: MDL per one unit})``.
+
+    Anything unreadable gives ``(None, {})``; a currency with a bad value is skipped.
+    """
+    if isinstance(xml_text, bytes):
+        xml_text = xml_text.decode("utf-8", errors="replace")
+    if "<!DOCTYPE" in xml_text or "<!ENTITY" in xml_text:
+        return None, {}  # the BNM feed has neither; refuse anything that could expand
+    try:
+        root = ET.fromstring(xml_text.lstrip("\ufeff \r\n\t"))
+    except ET.ParseError:
+        return None, {}
+    if root.tag != "ValCurs":
+        return None, {}
+    try:
+        day_text = (root.get("Date") or "").strip()
+        day = date(int(day_text[6:10]), int(day_text[3:5]), int(day_text[0:2]))
+    except ValueError:
+        return None, {}
+    rates: dict[str, Decimal] = {}
+    for valute in root.iter("Valute"):
+        code = (valute.findtext("CharCode") or "").strip().upper()
+        try:
+            value = Decimal((valute.findtext("Value") or "").strip())
+            nominal = Decimal((valute.findtext("Nominal") or "1").strip())
+        except InvalidOperation:
+            continue
+        if code and value > 0 and nominal > 0:
+            rates[code] = value / nominal
+    return day, rates
+
+
+class BnmRates:
+    """BNM rate lookup with an injectable fetcher and an in-memory cache per day."""
+
+    def __init__(
+        self, fetcher: Fetcher | None = None, today: Callable[[], date] = date.today
+    ) -> None:
+        self._fetcher = fetcher or _http_fetch
+        self._today = today
+        self._days: dict[date, dict[str, Decimal]] = {}
+
+    def clear(self) -> None:
+        self._days.clear()
+
+    async def rate(self, currency: str, on_date: date) -> Decimal | None:
+        currency = (currency or "").strip().upper()
+        if currency in ("MDL", "LEI"):
+            return Decimal(1)
+        if not currency or not isinstance(on_date, date):
+            return None
+        if on_date > self._today() or on_date.year < BNM_FIRST_YEAR:
+            return None  # no official rate exists yet for a future date
+        if on_date not in self._days:
+            try:
+                body = await self._fetcher(bnm_url(on_date))
+            except Exception:  # noqa: BLE001 - contract: never raise, return None
+                return None
+            if not body:
+                return None
+            day, rates = parse_bnm(body)
+            if day != on_date or not rates:
+                return None  # another day's document is not this day's official rate
+            self._days[on_date] = rates
+        return self._days[on_date].get(currency)
+
+
+_bnm_default = BnmRates()
+
+
+def set_bnm_fetcher(fetcher: Fetcher | None) -> None:
+    """Replace the fetcher used for base MDL (tests, or a shared HTTP client)."""
+    global _bnm_default
+    _bnm_default = BnmRates(fetcher)
+
+
+async def _bnm_rate(currency: str, on_date: date) -> Decimal | None:
+    return await _bnm_default.rate(currency, on_date)
+
+
 # --------------------------------------------------------------------------- providers
 #
 # One provider per book currency ("base"): an async callable ``(currency, on_date)`` that
@@ -201,10 +299,7 @@ Provider = Callable[[str, date], Awaitable[Decimal | None]]
 
 _PROVIDERS: dict[str, Provider] = {
     "RON": _bnr_rate,  # National Bank of Romania (BNR), above
-    # "MDL": <National Bank of Moldova (BNM) provider>
-    # SLOT FOR MOLDOVA: write the BNM provider (official rates, MDL per one unit) and
-    # register it here or with ``register_provider("MDL", provider)``. Until then
-    # ``rate(..., base="MDL")`` returns None and the bot asks the user for the amount.
+    "MDL": _bnm_rate,  # National Bank of Moldova (BNM), above
 }
 
 

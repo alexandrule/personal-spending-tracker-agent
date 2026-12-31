@@ -269,6 +269,12 @@ _D_TODAY = _rx(
     r"\b(?:azi dimineata|in seara asta|azi|astazi|today|tonight|diseara|this morning"
     r"|this evening|dimineata|adineauri|earlier today|just now)\b"
 )
+_IN_USE_DATE = _rx(
+    r"\b(?:pus[ae]? in functiune|dat[ae]? in folosinta|punere[a]? in functiune|put into use"
+    r"|commissioned|in use (?:from|since))(?: (?:la|pe|din|in|on|from|since))?(?: data de)? "
+    r"(?P<day>\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}-\d{1,2}-\d{1,2}"
+    r"|\d{1,2} (?:" + _MONTH_ALT + r")(?: \d{4})?)"
+)
 _LUNI_COUNT = re.compile(r"(?:\d|cateva|multe|doua|trei|de)\s+$")
 
 
@@ -432,6 +438,8 @@ _PAY_BANK = _rx(
     r"|banca|bank|revolut|bt pay|apple pay|google pay|pos|contactless|internet banking"
     r"|online banking|home banking|iban|paypal|wise|stripe)|(?:in|pe|din) cont(?:ul)?)\b"
 )
+# "am virat 500 lei", "mi-au transferat", "wired": the verb itself says bank transfer.
+_PAY_TRANSFER_VERB = _rx(r"\b(?:virat[ae]?|transferat[ae]?|wired|transferred)\b")
 _PAY_KEEP = re.compile(r"banca|bank|card|cardul|pos|transfer|paypal|stripe|revolut|wise")
 _PAY_KEEP_BEFORE = re.compile(r"(?:comision\w*|tax[ae]|dobanda|fees?|abonament|cont|charges?)\s+$")
 _PAY_KEEP_AFTER = re.compile(r"\s+(?:fees?|comision\w*|charges?|statement)\b")
@@ -939,6 +947,11 @@ def _analyse(work: str, disp: str, hard: int, today: date, lei: str) -> _Piece:
     buf.scan(_VAT_LEFT, lambda m: True)
 
     _extract_doc(buf, piece)
+    # "pus în funcțiune 01.03.2026": the day a fixed asset was put into use is not the day
+    # of the payment; the classifier reads it from the raw text.
+    m = _IN_USE_DATE.search(buf.work)
+    if m:
+        buf.blank(*m.span("day"))
     piece.when = _extract_date(buf, today)
 
     m = _OP_NUM.search(buf.work)
@@ -962,6 +975,8 @@ def _analyse(work: str, disp: str, hard: int, today: date, lei: str) -> _Piece:
             )
             if not keep:
                 buf.blank(m.start(), m.end())
+        elif _PAY_TRANSFER_VERB.search(buf.work):
+            piece.payment = "bank"  # the verb stays in the text: it is also the cue
 
     piece.party, lead = _counterparty(buf)
     if lead and "expense" in piece.cues:
@@ -1197,7 +1212,14 @@ def read_message(
     "MDL" for Moldova. Left out, it follows ``default_currency`` when that is RON or MDL
     and is RON otherwise. Explicit words ("ron", "mdl", "lei moldovenești") always win.
     """
-    return _read_message(text, today, default_currency, _resolve_lei(default_currency, lei_means))
+    lei = _resolve_lei(default_currency, lei_means)
+    if lei == "MDL":
+        # Moldovan usage (bani written "b", Payoneer/MAIB transfers, "lei românești", a few
+        # Russian-influenced words) is a thin layer over this reader; Romania never uses it.
+        from app.pfa.md import words
+
+        return words.read(text, today, default_currency, _read_message)
+    return _read_message(text, today, default_currency, lei)
 
 
 def _resolve_lei(default_currency: str, lei_means: str | None) -> str:
@@ -1266,6 +1288,18 @@ def _read_message(text: str, today: date, default_currency: str, lei: str) -> Re
     if any(p.items and not is_weak(p) for p in pieces):
         for p in pieces:
             if is_weak(p):
+                p.items = []
+
+    # A bare year ("impozit pe cladiri 2026, 340 lei") is the year paid for, not a second
+    # amount, when another piece of the message has an amount with its currency.
+    def is_year(p: _Piece) -> bool:
+        if len(p.items) != 1 or p.items[0].cur is not None:
+            return False
+        return any(p.items[0].val == Decimal(today.year + d) for d in (-1, 0, 1))
+
+    if any(a.cur for p in pieces for a in p.items):
+        for p in pieces:
+            if is_year(p):
                 p.items = []
 
     # Totals: "hartie 50, toner 200, total 250" -> two entries, the total is a check.

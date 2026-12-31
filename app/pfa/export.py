@@ -18,7 +18,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from app.pfa.register import FiscalRegister, Flag, Journal, RegisterLine, TaxEstimate
-from app.pfa.rules_money import fmt_date_long, fmt_date_ro, fmt_plain_ro, fmt_ro
+from app.pfa.rules_money import fmt_date_long, fmt_date_ro, fmt_plain_ro, fmt_ro, month_name_ro
 
 ESTIMATE_NOTE = "Estimare, de verificat înainte de depunere."
 ESTIMATE_NOTE_EN = "An estimate: check before filing."
@@ -77,8 +77,81 @@ def _money(value: Decimal) -> str:
     return fmt_ro(value)
 
 
+NO_HOLDER = "(nume nesetat – trimite /nume Prenume Nume)"
+REVIEW_HEADING = "Deduceri care depind de reguli de verificat"
+YEAR_TOTAL = "Total an"
+
+
+def _holder(holder_name: str) -> str:
+    return (holder_name or "").strip() or NO_HOLDER
+
+
 def _header_lines(title: str, holder_name: str, year: int) -> list[str]:
-    return [title, f"Titular: {holder_name}", f"Anul: {year}", ESTIMATE_NOTE]
+    return [title, f"Titular: {_holder(holder_name)}", f"Anul: {year}", ESTIMATE_NOTE]
+
+
+def _journal_header_lines(journal: Journal, holder_name: str) -> list[str]:
+    """The journal is a record of what was paid and received, not an estimate."""
+    lines = [
+        f"{journal.title} (cod {journal.code})",
+        f"Titular: {_holder(holder_name)}",
+        f"Anul: {journal.year}",
+    ]
+    if journal.page_label:
+        lines.append(f"{journal.page_label}: 1")
+    return lines
+
+
+def _journal_head(journal: Journal) -> tuple[list[str], list[tuple[str, int, int]], list[str]]:
+    """Two-level heading of the journal: plain columns, groups (name, first, last), sub-names."""
+    plain: list[str] = []
+    groups: list[tuple[str, int, int]] = []
+    subs: list[str] = []
+    for index, name in enumerate(journal.columns):
+        group, sep, sub = name.partition(" – ")
+        if not sep:
+            plain.append(name)
+            continue
+        subs.append(sub)
+        if groups and groups[-1][0] == group:
+            groups[-1] = (group, groups[-1][1], index)
+        else:
+            groups.append((group, index, index))
+    return plain, groups, subs
+
+
+def _month_label(journal: Journal, month: int) -> str:
+    return f"{journal.monthly_total_label} {month_name_ro(month)}"
+
+
+def _journal_notes(journal: Journal) -> list[str]:
+    notes = [journal.note_ro] if journal.note_ro else []
+    if journal.missing_documents:
+        notes.append(
+            f"{journal.missing_documents} rânduri au «Document nespecificat»: fiecare "
+            "operațiune se înregistrează pe baza unui document justificativ; completează "
+            "felul și numărul documentului."
+        )
+    return notes
+
+
+def _review_texts(register: FiscalRegister) -> list[str]:
+    """Per flagged rule, the deductible amount that depends on it."""
+    return [
+        f"{item.label_ro}: {fmt_ro(item.amount)} lei – {item.legal_ref}."
+        + (f" {item.why_ro}" if item.why_ro else "")
+        for item in register.review_amounts
+    ]
+
+
+def _pending_texts(register: FiscalRegister) -> list[str]:
+    if register.pending_caps <= 0:
+        return []
+    text = (
+        "Plafoane în euro necalculabile încă (cursul mediu anual BNR nu este publicat): "
+        f"{fmt_ro(register.pending_caps)} lei nu au fost deduși și așteaptă cursul."
+    )
+    return [text]
 
 
 def _split_lines(register: FiscalRegister) -> tuple[list[RegisterLine], list[RegisterLine]]:
@@ -99,20 +172,31 @@ def export_csv(journal: Journal, holder_name: str = "") -> bytes:
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
     writer.writerow(journal.columns)
-    for row in journal.rows:
+    for month, rows, totals in journal.rows_by_month():
+        for row in rows:
+            writer.writerow(
+                [
+                    row.number,
+                    fmt_date_ro(row.date),
+                    row.document,
+                    row.explanation,
+                    fmt_plain_ro(row.receipts_cash),
+                    fmt_plain_ro(row.receipts_bank),
+                    fmt_plain_ro(row.payments_cash),
+                    fmt_plain_ro(row.payments_bank),
+                ]
+            )
+        # "Sumele înregistrate se totalizează lunar" (OMFP 170/2015).
         writer.writerow(
             [
-                row.number,
-                fmt_date_ro(row.date),
-                row.document,
-                row.explanation,
-                fmt_plain_ro(row.receipts_cash),
-                fmt_plain_ro(row.receipts_bank),
-                fmt_plain_ro(row.payments_cash),
-                fmt_plain_ro(row.payments_bank),
+                "",
+                "",
+                "",
+                _month_label(journal, month),
+                *(fmt_plain_ro(v) for v in totals.as_cells()),
             ]
         )
-    writer.writerow(["", "", "", "Total", *(fmt_plain_ro(v) for v in journal.totals.as_cells())])
+    writer.writerow(["", "", "", YEAR_TOTAL, *(fmt_plain_ro(v) for v in journal.totals.as_cells())])
     return ("\ufeff" + buffer.getvalue()).encode("utf-8")
 
 
@@ -136,9 +220,7 @@ def export_xlsx(
     wrap = Alignment(wrap_text=True, vertical="top")
 
     def header(sheet, title: str, extra: Sequence[str] = ()) -> int:
-        lines = _header_lines(
-            title, holder_name, journal.year if sheet.title == SHEET_JOURNAL else register.year
-        )
+        lines = _header_lines(title, holder_name, register.year)
         for index, text in enumerate([*lines, *extra], start=1):
             cell = sheet.cell(row=index, column=1, value=text)
             cell.font = title_font if index == 1 else (note_font if text == ESTIMATE_NOTE else bold)
@@ -183,28 +265,55 @@ def export_xlsx(
     # ---- sheet 1: journal
     sheet = book.active
     sheet.title = SHEET_JOURNAL
-    start = header(sheet, f"{journal.title} (cod {journal.code})")
-    table_head(sheet, start, journal.columns)
-    row_index = start
-    for row in journal.rows:
+    journal_lines = _journal_header_lines(journal, holder_name)
+    for index, text in enumerate(journal_lines, start=1):
+        sheet.cell(row=index, column=1, value=text).font = title_font if index == 1 else bold
+    start = len(journal_lines) + 2
+    # Two-level heading as in the official model: "Încasări" and "Plăți", each with
+    # "Numerar" and "Bancă"; then the official column numbers 0–7.
+    plain, groups, subs = _journal_head(journal)
+    table_head(sheet, start, [*plain, *[""] * len(subs)])
+    table_head(sheet, start + 1, [*[""] * len(plain), *subs])
+    for column in range(1, len(plain) + 1):
+        sheet.merge_cells(
+            start_row=start, start_column=column, end_row=start + 1, end_column=column
+        )
+    for name, first, last in groups:
+        sheet.cell(row=start, column=first + 1, value=name)
+        sheet.merge_cells(
+            start_row=start, start_column=first + 1, end_row=start, end_column=last + 1
+        )
+    head_rows = 2
+    if journal.column_numbers:
+        table_head(sheet, start + 2, journal.column_numbers)
+        head_rows = 3
+    row_index = start + head_rows - 1
+    for month, month_rows, month_totals in journal.rows_by_month():
+        for row in month_rows:
+            row_index += 1
+            text_cell(sheet, row_index, 1, row.number)
+            date_cell = sheet.cell(row=row_index, column=2, value=row.date)
+            date_cell.number_format = XLSX_DATE_FORMAT
+            date_cell.border = border
+            text_cell(sheet, row_index, 3, row.document)
+            text_cell(sheet, row_index, 4, row.explanation)
+            for column, value in enumerate(
+                (row.receipts_cash, row.receipts_bank, row.payments_cash, row.payments_bank),
+                start=5,
+            ):
+                money_cell(sheet, row_index, column, value)
+        # "Sumele înregistrate se totalizează lunar" (OMFP 170/2015).
         row_index += 1
-        text_cell(sheet, row_index, 1, row.number)
-        date_cell = sheet.cell(row=row_index, column=2, value=row.date)
-        date_cell.number_format = XLSX_DATE_FORMAT
-        date_cell.border = border
-        text_cell(sheet, row_index, 3, row.document)
-        text_cell(sheet, row_index, 4, row.explanation)
-        for column, value in enumerate(
-            (row.receipts_cash, row.receipts_bank, row.payments_cash, row.payments_bank), start=5
-        ):
-            money_cell(sheet, row_index, column, value)
+        text_cell(sheet, row_index, 4, _month_label(journal, month), strong=True)
+        for column, value in enumerate(month_totals.as_cells(), start=5):
+            money_cell(sheet, row_index, column, value, strong=True)
     row_index += 1
-    text_cell(sheet, row_index, 4, "Total", strong=True)
+    text_cell(sheet, row_index, 4, YEAR_TOTAL, strong=True)
     for column, value in enumerate(journal.totals.as_cells(), start=5):
         money_cell(sheet, row_index, column, value, strong=True)
-    notes_block(sheet, row_index + 2, "Note", [journal.note_ro] if journal.note_ro else [])
-    widths(sheet, (8, 12, 24, 46, 16, 16, 16, 16))
-    sheet.freeze_panes = sheet.cell(row=start + 1, column=1)
+    notes_block(sheet, row_index + 2, "Note", _journal_notes(journal))
+    widths(sheet, (8, 14, 24, 46, 16, 16, 16, 16))
+    sheet.freeze_panes = sheet.cell(row=start + head_rows, column=1)
 
     # ---- sheet 2: fiscal register
     sheet = book.create_sheet(SHEET_REGISTER)
@@ -232,7 +341,13 @@ def export_xlsx(
             text_cell(sheet, row_index, 4, line.legal_ref)
             text_cell(sheet, row_index, 5, line.how_ro)
         row_index += 2
-    row_index = notes_block(sheet, row_index, "De verificat", _flag_texts(register.flags))
+    row_index = notes_block(sheet, row_index, REVIEW_HEADING, _review_texts(register))
+    row_index = notes_block(
+        sheet,
+        row_index,
+        "De verificat",
+        [*_pending_texts(register), *_flag_texts(register.flags)],
+    )
     notes_block(sheet, row_index, "Note", [register.note_ro] if register.note_ro else [])
     widths(sheet, (8, 58, 16, 36, 90))
 
@@ -324,13 +439,13 @@ def export_pdf(
     def p(value: object, style: ParagraphStyle = cell) -> Paragraph:
         return Paragraph(text(value), style)
 
-    def heading(name: str, year: int, extra: Sequence[str] = ()) -> list:
+    def heading(name: str, year: int, extra: Sequence[str] = (), estimate: bool = True) -> list:
         items = [
             p(name, title),
-            p(f"Titular: {holder_name}", strong),
+            p(f"Titular: {_holder(holder_name)}", strong),
             p(f"Anul: {year}", strong),
             *(p(line, base) for line in extra),
-            p(ESTIMATE_NOTE, note),
+            *([p(ESTIMATE_NOTE, note)] if estimate else []),
             Spacer(1, 4 * mm),
         ]
         return items
@@ -360,27 +475,59 @@ def export_pdf(
     story: list = []
 
     # ---- journal
-    story += heading(f"{journal.title} (cod {journal.code})", journal.year)
-    rows = [[p(name, cell_bold) for name in journal.columns]]
-    for row in journal.rows:
+    story += heading(
+        f"{journal.title} (cod {journal.code})",
+        journal.year,
+        [f"{journal.page_label} ......"] if journal.page_label else [],
+        estimate=False,  # the journal records what was paid and received: not an estimate
+    )
+    plain, groups, subs = _journal_head(journal)
+    top = [p(name, cell_bold) for name in plain] + [p("", cell_bold) for _ in subs]
+    for name, first, _ in groups:
+        top[first] = p(name, cell_bold)
+    rows = [top, [p("", cell_bold) for _ in plain] + [p(sub, cell_bold) for sub in subs]]
+    spans = [("SPAN", (column, 0), (column, 1)) for column in range(len(plain))]
+    spans += [("SPAN", (first, 0), (last, 0)) for _, first, last in groups]
+    if journal.column_numbers:
+        rows.append([p(value, cell_bold) for value in journal.column_numbers])
+    head_rows = len(rows)
+    for month, month_rows, month_totals in journal.rows_by_month():
+        for row in month_rows:
+            rows.append(
+                [
+                    p(row.number),
+                    p(fmt_date_ro(row.date)),
+                    p(row.document),
+                    p(row.explanation),
+                    p(_money(row.receipts_cash), number),
+                    p(_money(row.receipts_bank), number),
+                    p(_money(row.payments_cash), number),
+                    p(_money(row.payments_bank), number),
+                ]
+            )
         rows.append(
-            [
-                p(row.number),
-                p(fmt_date_ro(row.date)),
-                p(row.document),
-                p(row.explanation),
-                p(_money(row.receipts_cash), number),
-                p(_money(row.receipts_bank), number),
-                p(_money(row.payments_cash), number),
-                p(_money(row.payments_bank), number),
-            ]
+            [p(""), p(""), p(""), p(_month_label(journal, month), cell_bold)]
+            + [p(_money(value), number_bold) for value in month_totals.as_cells()]
         )
     rows.append(
-        [p(""), p(""), p(""), p("Total", cell_bold)]
+        [p(""), p(""), p(""), p(YEAR_TOTAL, cell_bold)]
         + [p(_money(value), number_bold) for value in journal.totals.as_cells()]
     )
-    story.append(table(rows, (12, 20, 38, 95, 26, 26, 26, 26)))
-    story += bullet_list("Note", [journal.note_ro] if journal.note_ro else [])
+    journal_table = Table(
+        rows, colWidths=[w * mm for w in (12, 22, 38, 93, 26, 26, 26, 26)], repeatRows=head_rows
+    )
+    journal_table.setStyle(grid)
+    journal_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, head_rows - 1), colors.HexColor("#E7E6E6")),
+                ("ALIGN", (0, 0), (-1, head_rows - 1), "CENTER"),
+                *spans,
+            ]
+        )
+    )
+    story.append(journal_table)
+    story += bullet_list("Note", _journal_notes(journal))
     story.append(PageBreak())
 
     # ---- fiscal register
@@ -419,7 +566,8 @@ def export_pdf(
                 ]
             )
         story.append(table(rows, (90, 26, 48, 105)))
-    story += bullet_list("De verificat", _flag_texts(register.flags))
+    story += bullet_list(REVIEW_HEADING, _review_texts(register))
+    story += bullet_list("De verificat", [*_pending_texts(register), *_flag_texts(register.flags)])
     story += bullet_list("Note", [register.note_ro] if register.note_ro else [])
     story.append(PageBreak())
 
@@ -455,7 +603,8 @@ def export_pdf(
     def footer(canvas, doc) -> None:
         canvas.saveState()
         canvas.setFont(regular, 7)
-        line = f"{holder_name} · {register.year} · {ESTIMATE_NOTE} · pagina {doc.page}"
+        # No "estimate" wording here: the footer is also printed on the journal pages.
+        line = f"{_holder(holder_name)} · {register.year} · pagina {doc.page}"
         if found is None:
             line = line.translate(_ASCII)
         canvas.drawString(14 * mm, 8 * mm, line)

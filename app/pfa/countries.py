@@ -4,7 +4,10 @@ One ``Country`` object per country code. The bot never imports a country's modul
 looks the user's country up here and calls the functions on the object, so the books of
 one country are never built with another country's rules.
 
-Adding a country (for example Moldova):
+Registered: Romania ("RO", modules in ``app/pfa``) and the Republic of Moldova ("MD",
+package ``app/pfa/md``).
+
+Adding a country:
 
 1. write its modules next to the Romanian ones (do not move the Romanian files), with
    functions that have the same signatures as the fields of ``Country`` below;
@@ -20,8 +23,9 @@ filled in), ``Record`` (amounts in the country's book currency) and ``Treatment`
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -29,6 +33,10 @@ from app.pfa.types import Entry, Profile, Record, Treatment
 
 # Onboarding questions the bot knows how to ask, in the order they are asked.
 ONBOARDING_STEPS = ("regime", "vat", "insurance")
+# Questions a country may ask after the regime, for some regimes only
+# (``Country.onboarding_by_regime``): "employee" stores ``has_other_insurance``,
+# "pensioner" stores ``pensioner``.
+REGIME_STEPS = ("employee", "pensioner")
 
 
 @dataclass(frozen=True)
@@ -88,6 +96,24 @@ class Country:
     # The sign-up question above the regime buttons; empty: the bot's generic wording.
     regime_question_ro: str = ""
     regime_question_en: str = ""
+    # Shown when the user taps "Nu știu" at the regime question (a short description of
+    # the regimes, never advice); the question is then asked again. Empty: "Nu știu" is
+    # stored as the regime "unknown" straight away.
+    regime_help_ro: str = ""
+    regime_help_en: str = ""
+    # Extra questions asked right after the regime, by regime key; each is one of
+    # REGIME_STEPS. Only questions whose answer changes a figure belong here.
+    onboarding_by_regime: Mapping[str, tuple[str, ...]] | None = None
+    # A line shown under a filed record that was converted from another currency (the
+    # conversion rule and its legal reference). Empty: nothing is shown.
+    fx_note_ro: str = ""
+    fx_note_en: str = ""
+    # deadlines_text(records, profile, today, lang) -> the next payment and filing dates
+    # for /scadente. ``records`` holds all the user's active records. None: not available.
+    deadlines_text: Callable[[Sequence[Record], Profile, date, str], str] | None = None
+    # fx_day(operation_date) -> the day whose official rate converts a foreign-currency
+    # operation (Romania: the last banking day before it). None: the operation date itself.
+    fx_day: Callable[[date], date] | None = None
 
     def regime(self, key: str) -> Regime | None:
         return next((regime for regime in self.regimes if regime.key == key), None)
@@ -115,6 +141,9 @@ def register(country: Country) -> None:
         raise ValueError(f"{code}: at least one regime, each key at most 16 characters")
     if any(step not in ONBOARDING_STEPS for step in country.onboarding):
         raise ValueError(f"{code}: unknown onboarding step in {country.onboarding!r}")
+    for key, extra in (country.onboarding_by_regime or {}).items():
+        if key not in known or any(step not in REGIME_STEPS for step in extra):
+            raise ValueError(f"{code}: bad onboarding_by_regime entry {key!r}: {extra!r}")
     _REGISTRY[code] = country
 
 
@@ -194,9 +223,99 @@ def _romania() -> Country:
         regime_question_en="How is your PFA taxed?",
         currency_label_ro="lei",
         currency_label_en="RON",
+        deadlines_text=_romania_deadlines_text,
+        fx_day=ro_register.fx_day,
     )
 
 
-# SLOT FOR MOLDOVA: add ``_moldova`` (a function like ``_romania`` returning
-# ``Country(code="MD", book_currency="MDL", lei_means="MDL", fx_base="MDL", ...)``) here.
-_BUILTIN: tuple[Callable[[], Country], ...] = (_romania,)
+def _romania_deadlines_text(
+    records: Sequence[Record], profile: Profile, today: date, lang: str
+) -> str:
+    """/scadente for Romania: the Declarația unică date held in the rule data, with the
+    estimate for that income year. Years without rule data are left out."""
+    from dataclasses import replace
+
+    from app.pfa import register as ro_register
+    from app.pfa.rules import RulesError
+    from app.pfa.rules_money import fmt_date_long, fmt_money
+
+    english = (lang or "ro").lower().startswith("en")
+    lines: list[str] = []
+    for year in (today.year - 1, today.year):
+        scoped = replace(profile, tax_year=year)
+        try:
+            fiscal = ro_register.build_fiscal_register(records, scoped)
+            taxes = ro_register.estimate_taxes(fiscal, scoped)
+        except RulesError:
+            continue
+        if taxes.deadline is None or taxes.deadline < today:
+            continue
+        when = fmt_date_long(taxes.deadline, "en" if english else "ro")
+        if english:
+            lines.append(
+                f"• {when}: Declarația unică (D212) for income of {year}, filing and "
+                f"payment — estimate {fmt_money(taxes.total, 'en')} RON"
+            )
+        else:
+            lines.append(
+                f"• {when}: Declarația unică (D212) pentru veniturile din {year}, depunere "
+                f"și plată — estimare {fmt_money(taxes.total, 'ro')} lei"
+            )
+    if not lines:
+        return (
+            "No dates in the rule data for this period."
+            if english
+            else "Nu am termene în datele de reguli pentru această perioadă."
+        )
+    head = "Next dates · Romania" if english else "Următoarele termene · România"
+    tail = (
+        "The amount is an estimate from your records: check before filing."
+        if english
+        else "Suma este o estimare din înregistrările tale: de verificat înainte de depunere."
+    )
+    return "\n".join([head, *lines, tail])
+
+
+# --------------------------------------------------------------------------- Moldova
+
+
+def _moldova() -> Country:
+    from app.pfa.md import books, regimes, summary
+    from app.pfa.md import export as md_export
+
+    return Country(
+        code="MD",
+        name_ro="Moldova",
+        name_en="Moldova",
+        book_currency="MDL",
+        lei_means="MDL",
+        fx_base="MDL",
+        regimes=tuple(Regime(*row) for row in regimes.REGIME_TABLE),
+        classify=books.classify,
+        apply_answer=books.apply_answer,
+        build_journal=books.build_journal,
+        build_fiscal_register=books.build_fiscal_register,
+        estimate_taxes=books.estimate_taxes,
+        export_xlsx=md_export.export_xlsx,
+        export_pdf=md_export.export_pdf,
+        export_csv=md_export.export_csv,
+        year_summary_text=summary.year_summary_text,
+        # No VAT question: the notes give only the registration threshold, shown as a
+        # warning. The other questions depend on the regime (onboarding_by_regime).
+        onboarding=("regime",),
+        onboarding_by_regime=regimes.FOLLOW_UP,
+        regime_question_ro=regimes.REGIME_QUESTION_RO,
+        regime_question_en=regimes.REGIME_QUESTION_EN,
+        regime_help_ro=regimes.REGIME_HELP_RO,
+        regime_help_en=regimes.REGIME_HELP_EN,
+        currency_label_ro="lei",
+        currency_label_en="MDL",
+        # Which day's BNM rate the law requires is not confirmed (CF art. 21 alin. (4),
+        # UNCONFIRMED): no ``fx_day`` is set, and every converted record says so.
+        fx_note_ro=regimes.FX_NOTE_RO,
+        fx_note_en=regimes.FX_NOTE_EN,
+        deadlines_text=summary.deadlines_text,
+    )
+
+
+_BUILTIN: tuple[Callable[[], Country], ...] = (_romania, _moldova)

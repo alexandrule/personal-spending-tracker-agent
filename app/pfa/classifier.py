@@ -8,6 +8,7 @@ conservative one and a question is returned for the user.
 
 import re
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 
@@ -39,7 +40,14 @@ ANSWERS = {
     "mixta": "mixed",
     "personal": "personal",
     "personala": "personal",
+    # A durable good or a service, asked when an unrecognised expense of at least the
+    # fixed-asset threshold is said to be for the business.
+    "asset": "asset",
+    "service": "service",
 }
+LIFE_PREFIX = "life:"  # "life:3": the useful life in years chosen for a fixed asset
+DROP = "drop"  # the choice "do not file it"; handled by the bot, never by apply_answer
+MAX_LIFE_CHOICES = 8
 
 
 @dataclass(frozen=True)
@@ -54,6 +62,17 @@ class ClassifiedTreatment(Treatment):
     asset_value: Decimal | None = None  # entry value compared with the fixed-asset threshold
     doc_notes_ro: tuple[str, ...] = ()  # what the document type can and cannot support
     doc_notes_en: tuple[str, ...] = ()
+    # Personal spending is not an operation of the business: the bot does not file the
+    # record unless the user says it was for the activity.
+    personal_use: bool = False
+    # One-tap answers to ``question_ro``: (answer for ``apply_answer``, Romanian, English).
+    # Empty: the bot shows its usual business / mixed / personal buttons.
+    choices: tuple[tuple[str, str, str], ...] = ()
+    # Fixed assets: the life and commissioning date stated in the message or chosen.
+    useful_life_years: int | None = None
+    put_into_use: date | None = None
+    entry_value: Decimal | None = None  # the amount compared with the fixed-asset threshold
+    no_document: bool = False  # the user said there is no supporting document
 
 
 @dataclass(frozen=True)
@@ -68,14 +87,41 @@ def _keyword_index(year: int) -> tuple[tuple[re.Pattern[str], str, str], ...]:
     rules = load_rules(year)
     index = []
     for category in rules.categories.values():
-        for keyword in (*category.keywords_ro, *category.keywords_en):
-            index.append((_pattern(keyword), category.key, normalize_text(keyword.rstrip("*"))))
+        for lang, keywords in (("ro", category.keywords_ro), ("en", category.keywords_en)):
+            for keyword in keywords:
+                plain = normalize_text(keyword.rstrip("*"))
+                index.append((_pattern(keyword, lang), category.key, plain))
     return tuple(index)
 
 
-def _pattern(keyword: str) -> re.Pattern[str]:
+# Romanian nouns are written with the article and the case at the end ("laptopul",
+# "telefonului", "mașina", "asigurării", "abonamente"): a keyword also matches these forms.
+_RO_ENDINGS = "ul|ului|u|a|ei|i|ii|e|le|lor|uri|urile|urilor|ile|ilor|ele|elor"
+_RO_A_ENDINGS = "a|e|ei|i|ii|ele|elor|ile|ilor"
+_RO_E_ENDINGS = "e|ea|ei|i|ii|a|le|lor|ile|ilor|ele|elor"
+MIN_INFLECTED = 4  # shorter words ("cas", "pc", "bar") are matched exactly
+
+
+def _word_pattern(word: str, lang: str) -> str:
+    if len(word) < MIN_INFLECTED or not word.isalpha():
+        return re.escape(word)
+    if lang == "en":
+        return re.escape(word) + "(?:s|es)?"
+    if word[-1] == "a":
+        return re.escape(word[:-1]) + f"(?:{_RO_A_ENDINGS})"
+    if word[-1] == "e":
+        return re.escape(word[:-1]) + f"(?:{_RO_E_ENDINGS})"
+    return re.escape(word) + f"(?:{_RO_ENDINGS})?"
+
+
+def _pattern(keyword: str, lang: str = "") -> re.Pattern[str]:
+    """Whole-word match of a keyword; ``lang`` "ro"/"en" also accepts inflected forms."""
     prefix = keyword.endswith("*")
-    body = re.escape(normalize_text(keyword.rstrip("*")))
+    words = normalize_text(keyword.rstrip("*")).split()
+    if lang:
+        body = " ".join(_word_pattern(word, lang) for word in words)
+    else:
+        body = re.escape(" ".join(words))
     tail = r"[a-z0-9]*" if prefix else ""
     return re.compile(rf"(?<![a-z0-9]){body}{tail}(?![a-z0-9])")
 
@@ -85,10 +131,10 @@ def _hint_patterns(year: int) -> dict[str, tuple[re.Pattern[str], ...]]:
     rules = load_rules(year)
     business = (*rules.hints.get("business_ro", ()), *rules.hints.get("business_en", ()))
     personal = (*rules.hints.get("personal_ro", ()), *rules.hints.get("personal_en", ()))
-    return {
-        "business": tuple(_pattern(word) for word in business),
-        "personal": tuple(_pattern(word) for word in personal),
-    }
+    groups = {"business": business, "personal": personal}
+    for name in ("mixed", "no_document"):
+        groups[name] = (*rules.hints.get(f"{name}_ro", ()), *rules.hints.get(f"{name}_en", ()))
+    return {name: tuple(_pattern(word) for word in words) for name, words in groups.items()}
 
 
 def _entry_text(entry: Entry) -> str:
@@ -114,6 +160,117 @@ def _rules_for(year: int | None) -> Rules:
     return load_rules(max(available_years()))
 
 
+def _hint_text(entry: Entry) -> str:
+    """Everything the user wrote: hints may sit outside the cleaned description."""
+    return normalize_text(
+        " ".join([entry.description or "", entry.counterparty or "", entry.raw or ""])
+    )
+
+
+_SHARE_WORDS = (
+    (re.compile(r"\b(?:trei sferturi|three quarters)\b"), Decimal("0.75")),
+    (re.compile(r"\b(?:jumatate|jumate|half)\b"), Decimal("0.50")),
+    (re.compile(r"\b(?:o treime|a third|one third)\b"), Decimal("0.3333")),
+    (re.compile(r"\b(?:un sfert|a quarter|one quarter)\b"), Decimal("0.25")),
+)
+_PERCENT = re.compile(r"(\d{1,3})(?:[.,](\d{1,2}))?\s*(?:%|la suta|procente|percent)")
+_FRACTION = re.compile(r"(?<![\d/.])([1-9])\s*/\s*([2-9]|10)(?![\d/.])")
+_NOT_A_SHARE = re.compile(r"(?:tva|vat|reducere|discount|dobanda|interest|comision)\W{0,3}$")
+_PERSONAL_AFTER = re.compile(r"^\W{0,3}(?:\w+\W+){0,2}?personal")
+_BUSINESS_AFTER = re.compile(
+    r"^\W{0,3}(?:\w+\W+){0,3}?(?:activitate|pfa|business|birou|munca|lucru|serviciu|work)"
+)
+
+
+def share_in_text(text: str) -> Decimal | None:
+    """The business part the user states in the message ("30%", "jumătate", "1/3"), if any.
+
+    "60% personal" is read as 40% for the business. A percentage that belongs to VAT or a
+    discount is not a share.
+    """
+    raw = (text or "").lower()
+    plain = normalize_text(raw.replace("%", " la suta "))
+    found = _PERCENT.search(plain)
+    if found and not _NOT_A_SHARE.search(plain[: found.start()]):
+        value = Decimal(f"{found.group(1)}.{found.group(2) or '0'}") / Decimal(100)
+        if ZERO < value <= ONE:
+            after = plain[found.end() :]
+            personal = _PERSONAL_AFTER.search(after) and not _BUSINESS_AFTER.search(after)
+            return ONE - value if personal else value
+    for pattern, value in _SHARE_WORDS:
+        if pattern.search(plain):
+            return value
+    fraction = _FRACTION.search(raw)
+    if fraction:
+        top, bottom = int(fraction.group(1)), int(fraction.group(2))
+        if top < bottom:
+            return (Decimal(top) / Decimal(bottom)).quantize(Decimal("0.0001"))
+    return None
+
+
+_LIFE = re.compile(r"(?<!\d)(\d{1,2}) (?:de )?(?:ani|years?|yrs?)\b")
+_NOT_A_LIFE = re.compile(r"(?:garantie|garantia|warranty|vechi de|old)\W{0,12}$")
+_MONTHS = {
+    "ianuarie": 1,
+    "februarie": 2,
+    "martie": 3,
+    "aprilie": 4,
+    "mai": 5,
+    "iunie": 6,
+    "iulie": 7,
+    "august": 8,
+    "septembrie": 9,
+    "octombrie": 10,
+    "noiembrie": 11,
+    "decembrie": 12,
+    "january": 1,
+    "february": 2,
+    "march": 3,
+    "april": 4,
+    "may": 5,
+    "june": 6,
+    "july": 7,
+    "september": 9,
+    "october": 10,
+    "november": 11,
+    "december": 12,
+}
+_IN_USE = (
+    r"(?:in functiune|in folosinta|in uz|into use|in use|into service|commissioned)"
+    r"(?: (?:pe|la|din|in|de la|on|from|since|data de|pe data de))?"
+)
+_IN_USE_NUMERIC = re.compile(_IN_USE + r" (\d{1,2}) (\d{1,2}) (\d{4})\b")
+_IN_USE_NAMED = re.compile(_IN_USE + r" (?:(\d{1,2}) )?(" + "|".join(_MONTHS) + r")(?: (\d{4}))?\b")
+
+
+def stated_life_years(text: str) -> int | None:
+    """The useful life the user states for a fixed asset ("amortizare 3 ani"), if any."""
+    plain = normalize_text(text or "")
+    for found in _LIFE.finditer(plain):
+        if _NOT_A_LIFE.search(plain[: found.start()]):
+            continue
+        years = int(found.group(1))
+        if 1 <= years <= 60:
+            return years
+    return None
+
+
+def stated_put_into_use(text: str, default_year: int) -> date | None:
+    """The commissioning date the user states ("pus în funcțiune 15.03.2026"), if any."""
+    plain = normalize_text(text or "")
+    try:
+        found = _IN_USE_NUMERIC.search(plain)
+        if found:
+            return date(int(found.group(3)), int(found.group(2)), int(found.group(1)))
+        found = _IN_USE_NAMED.search(plain)
+        if found:
+            year = int(found.group(3)) if found.group(3) else default_year
+            return date(year, _MONTHS[found.group(2)], int(found.group(1) or 1))
+    except ValueError:
+        return None
+    return None
+
+
 def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
     """Category and tax treatment of one entry, with a question when business use is unclear."""
     rules = load_rules(profile.tax_year)
@@ -121,10 +278,16 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
         return _income(rules, profile)
 
     text = _entry_text(entry)
+    everything = _hint_text(entry)
     matches = _best_matches(text, rules.tax_year)
     hints = _hint_patterns(rules.tax_year)
-    says_business = any(p.search(text) for p in hints["business"])
-    says_personal = any(p.search(text) for p in hints["personal"])
+    stated_share = share_in_text(entry.raw or entry.description or "")
+    says_business = any(p.search(everything) for p in hints["business"])
+    says_mixed = stated_share is not None or any(p.search(everything) for p in hints["mixed"])
+    # "și personal" is mixed use, not personal use.
+    says_personal = not says_mixed and any(p.search(everything) for p in hints["personal"])
+    no_document = any(p.search(everything) for p in hints["no_document"])
+    value = _entry_value(entry, profile)
 
     if not matches:
         if says_personal and not says_business:
@@ -135,8 +298,15 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
             confidence = Decimal("0.300")
         ambiguous = False
     else:
-        top = _prefer_barred(matches, rules)
+        top = _prefer_barred(matches, rules, says_business and not says_personal)
         category = rules.categories[top.category]
+        if category.asset_class and value < rules.fixed_asset_threshold:
+            # "toner imprimantă", "hârtie imprimantă": the supply, not the machine.
+            supply = next(
+                (m for m in matches if rules.categories[m.category].overrides_assets), None
+            )
+            if supply is not None:
+                top, category = supply, rules.categories[supply.category]
         confidence = Decimal("0.900") if top.length >= 5 else Decimal("0.750")
         ambiguous = any(
             other.length == top.length and _differs(rules.categories[other.category], category)
@@ -146,16 +316,33 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
             confidence = Decimal("0.500")
 
     treatment = _from_category(rules, category, confidence)
+    treatment = replace(
+        treatment,
+        entry_value=value,
+        useful_life_years=stated_life_years(entry.raw or entry.description or ""),
+        put_into_use=stated_put_into_use(
+            entry.raw or entry.description or "", (entry.date or date(rules.tax_year, 1, 1)).year
+        ),
+    )
     treatment = _apply_fixed_asset(treatment, rules, category, entry, profile)
+    business_only = says_business and not says_personal and not says_mixed
 
-    if says_personal and not says_business:
-        # The user said it is personal: nothing is deducted, whatever the category.
-        if treatment.deductibility != "none" or treatment.question_ro is not None:
-            treatment = _answer(treatment, "personal", None, rules)
-    elif (
-        says_business and not says_personal and category.ask_business_use and category.hints_resolve
-    ):
+    if category.personal and business_only and category.business_category:
+        # A gift "for clients": the business reading of a personal word (protocol).
         treatment = _answer(treatment, "business", None, rules)
+    elif category.personal or (says_personal and not says_business):
+        treatment = _looks_personal(treatment)
+    elif says_mixed and (category.ask_business_use or category.asset_class):
+        if stated_share == ONE:
+            treatment = _answer(treatment, "business", None, rules)
+        else:
+            treatment = _answer(treatment, "mixed", stated_share, rules)
+    elif business_only and category.ask_business_use and category.hints_resolve:
+        treatment = _answer(treatment, "business", None, rules)
+
+    treatment = _apply_cap_start(treatment, rules, entry)
+    if no_document and not treatment.personal_use:
+        treatment = _without_document(treatment)
 
     if treatment.confidence < LOW_CONFIDENCE and treatment.question_ro is None:
         treatment = replace(
@@ -175,23 +362,115 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
         doc_notes_ro=tuple(ro for ro, _ in notes),
         doc_notes_en=tuple(en for _, en in notes),
     )
-    return _with_text(treatment, rules)
+    return _with_text(_ask_life(treatment, rules), rules)
 
 
-def _prefer_barred(matches: list[_Match], rules: Rules) -> _Match:
+def _looks_personal(treatment: ClassifiedTreatment) -> ClassifiedTreatment:
+    """Personal spending: nothing is deducted and the bot files it only if the user insists."""
+    return replace(
+        treatment,
+        deductibility="none",
+        share=ZERO,
+        cap_key=None,
+        personal_use=True,
+        needs_share=False,
+        question_ro=(
+            f"Pare o cheltuială personală ({treatment.label_ro}). Cheltuielile personale nu "
+            "sunt operațiuni ale activității, așa că nu o trec în registru. A fost totuși "
+            "pentru activitate?"
+        ),
+        question_en=(
+            f"This looks like personal spending ({treatment.label_en}). Personal spending is "
+            "not a business operation, so I will not file it. Was it for the business after "
+            "all?"
+        ),
+        choices=(
+            ("business", "E pentru activitate", "It is for the business"),
+            (DROP, "Nu trece în registru", "Do not file it"),
+        ),
+    )
+
+
+def _apply_cap_start(
+    treatment: ClassifiedTreatment, rules: Rules, entry: Entry
+) -> ClassifiedTreatment:
+    """A capped deduction that only exists for payments from a given date (PEPP: 1 March 2026)."""
+    cap = rules.caps.get(treatment.cap_key) if treatment.cap_key else None
+    if cap is None or cap.valid_from is None or entry.date is None:
+        return treatment
+    if entry.date >= cap.valid_from:
+        return treatment
+    return replace(treatment, deductibility="none", share=ZERO)
+
+
+def _without_document(treatment: ClassifiedTreatment) -> ClassifiedTreatment:
+    """The user said there is no document: nothing is deducted (art. 68 alin. (4) lit. a))."""
+    return replace(
+        treatment,
+        deductibility="none",
+        share=ZERO,
+        cap_key=None,
+        question_ro=None,
+        question_en=None,
+        choices=(),
+        needs_share=False,
+        needs_review=True,
+        no_document=True,
+    )
+
+
+def _ask_life(treatment: ClassifiedTreatment, rules: Rules) -> ClassifiedTreatment:
+    """A fixed asset with no stated life: ask for it once the other questions are settled."""
+    if (
+        treatment.deductibility != "depreciation"
+        or treatment.question_ro is not None
+        or treatment.useful_life_years is not None
+    ):
+        return treatment
+    category = rules.categories.get(treatment.category)
+    asset = rules.asset_classes.get(category.asset_class or "") if category else None
+    if asset is None:
+        return treatment
+    years = list(range(asset.life_years_min, asset.life_years_max + 1))
+    if len(years) < 2 or len(years) > MAX_LIFE_CHOICES:
+        return treatment
+    return replace(
+        treatment,
+        question_ro=(
+            f"Mijloc fix ({asset.label_ro}): pe câți ani îl amortizezi? Catalogul dă "
+            f"{asset.life_years_min}–{asset.life_years_max} ani; durata o alegi tu. Până "
+            "răspunzi, nu se deduce nimic."
+        ),
+        question_en=(
+            f"Fixed asset ({asset.label_en}): over how many years do you depreciate it? The "
+            f"catalogue gives {asset.life_years_min}–{asset.life_years_max} years; you choose. "
+            "Until you answer, nothing is deducted."
+        ),
+        choices=tuple((f"{LIFE_PREFIX}{n}", f"{n} ani", f"{n} years") for n in years),
+    )
+
+
+def _prefer_barred(matches: list[_Match], rules: Rules, says_business: bool = False) -> _Match:
     """A category that is non-deductible whatever the purpose wins over a deductible one.
 
-    Exception: its keyword is only a part of the longer phrase that matched ("cadou" inside
-    "cadou client"), where the longer phrase is the more specific reading.
+    Exceptions: its keyword is only a part of the longer phrase that matched ("cadou" inside
+    "cadou client"), where the longer phrase is the more specific reading; a personal
+    category when the text says the expense is for the business; and a keyword of at most
+    three letters ("pad") against a longer deductible match.
     """
     top = matches[0]
     for match in matches:
         category = rules.categories[match.category]
         barred = category.deductibility == "none" and not category.ask_business_use
-        if barred and match.keyword not in top.keyword:
+        if not barred:
+            continue
+        if category.personal and says_business and match is not top:
+            continue
+        if match.length <= 3 and top.length > match.length:
+            continue
+        if match.keyword not in top.keyword:
             return match
-        if barred:
-            break
+        break
     return top
 
 
@@ -216,10 +495,10 @@ def _income(rules: Rules, profile: Profile) -> ClassifiedTreatment:
         deductibility="none",
         share=ZERO,
         confidence=Decimal("0.900"),
-        source=f"{row['legal_ref']} [C2]",
+        source=row["legal_ref"],
         explanation_ro="Încasare: se înregistrează ca venit brut." + note_ro,
         explanation_en="Receipt: recorded as gross income." + note_en,
-        rule_confidence="C2",
+        rule_confidence="CONFIRMED",
         tax_year=rules.tax_year,
     )
 
@@ -236,7 +515,7 @@ def _from_category(rules: Rules, category: Category, confidence: Decimal) -> Cla
         confidence=confidence,
         question_ro=category.question_ro if ask else None,
         question_en=category.question_en if ask else None,
-        source=f"{category.legal_ref} [{category.confidence}]",
+        source=category.legal_ref,
         rule_confidence=category.confidence,
         needs_review=category.needs_review,
         tax_year=rules.tax_year,
@@ -297,15 +576,37 @@ def apply_answer(
     ``share`` (0..1) is the business part for "mixed" when the law gives no percentage;
     without it the result keeps a follow-up question and deducts nothing yet.
     """
-    key = ANSWERS.get(normalize_text(answer))
-    if key is None:
-        raise ValueError(f"Unknown answer {answer!r}: expected business, mixed or personal")
     if share is not None and not ZERO <= share <= ONE:
         raise ValueError("share must be between 0 and 1")
     year = profile.tax_year if profile else getattr(treatment, "tax_year", 0)
     rules = _rules_for(year)
-    result = _answer(_as_classified(treatment, rules), key, share, rules)
-    return _with_text(result, rules)
+    current = _as_classified(treatment, rules)
+    if (answer or "").startswith(LIFE_PREFIX):
+        result = _life_chosen(current, answer[len(LIFE_PREFIX) :], rules)
+        return _with_text(result, rules)
+    key = ANSWERS.get(normalize_text(answer))
+    if key is None:
+        raise ValueError(f"Unknown answer {answer!r}: expected business, mixed or personal")
+    result = _answer(current, key, share, rules)
+    if current.no_document and not result.personal_use:
+        result = _without_document(result)
+    return _with_text(_ask_life(result, rules), rules)
+
+
+def _life_chosen(treatment: ClassifiedTreatment, text: str, rules: Rules) -> ClassifiedTreatment:
+    """The useful life tapped for a fixed asset; it must lie inside the catalogue range."""
+    if not text.isdigit():
+        raise ValueError(f"Unknown useful life {text!r}")
+    years = int(text)
+    category = rules.categories.get(treatment.category)
+    asset = rules.asset_classes.get(category.asset_class or "") if category else None
+    if asset is not None and not asset.life_years_min <= years <= asset.life_years_max:
+        raise ValueError(
+            f"A life of {years} years is outside {asset.life_years_min}–{asset.life_years_max}"
+        )
+    return replace(
+        treatment, question_ro=None, question_en=None, choices=(), useful_life_years=years
+    )
 
 
 def _as_classified(treatment: Treatment, rules: Rules) -> ClassifiedTreatment:
@@ -338,15 +639,35 @@ def _answer(
         treatment,
         question_ro=None,
         question_en=None,
+        choices=(),
         confidence=Decimal("0.950"),
         needs_share=False,
+        personal_use=False,
     )
     if category is None or treatment.category == INCOME_CATEGORY:
         return answered
-    is_asset = treatment.deductibility == "depreciation"
+    threshold = rules.fixed_asset_threshold
+    is_asset = treatment.deductibility == "depreciation" or (
+        category.asset_class is not None
+        and treatment.asset_value is not None
+        and treatment.asset_value >= threshold
+    )
 
+    if answer == "asset":
+        # A durable good outside the known classes: depreciated, never expensed at once.
+        return replace(
+            answered,
+            deductibility="depreciation",
+            share=ONE,
+            cap_key=None,
+            asset_value=treatment.entry_value,
+            needs_review=True,
+        )
+    if answer == "service":
+        return replace(answered, deductibility="full", share=ONE, cap_key=None)
     if answer == "personal":
-        return replace(answered, deductibility="none", share=ZERO, cap_key=None)
+        # Personal use: not deductible, and not an operation of the business at all.
+        return replace(answered, deductibility="none", share=ZERO, cap_key=None, personal_use=True)
 
     barred = category.deductibility == "none" and not category.ask_business_use
     if barred and not category.personal:
@@ -360,20 +681,45 @@ def _answer(
         category=target.key,
         label_ro=target.label_ro,
         label_en=target.label_en,
-        source=f"{target.legal_ref} [{target.confidence}]",
+        source=target.legal_ref,
         rule_confidence=target.confidence,
         needs_review=target.needs_review or (is_asset and treatment.needs_review),
     )
     if answer == "business":
         if is_asset:
-            return replace(moved, share=ONE)
+            return replace(moved, deductibility="depreciation", share=ONE, cap_key=None)
         if target.cap_key:
             return replace(moved, deductibility="limited", share=ONE, cap_key=target.cap_key)
+        value = treatment.entry_value
+        if target.key == FALLBACK_BUSINESS and value is not None and value >= threshold:
+            # Not recognised and at least the fixed-asset threshold: a durable good must be
+            # depreciated, so ask instead of deducting the whole amount at once.
+            return replace(
+                moved,
+                deductibility="none",
+                share=ZERO,
+                cap_key=None,
+                needs_review=True,
+                question_ro=(
+                    f"Suma este de cel puțin {fmt_ro(threshold)} lei. Este un bun durabil "
+                    "(echipament, utilaj, mobilier), care se deduce prin amortizare, sau un "
+                    "serviciu ori consumabile?"
+                ),
+                question_en=(
+                    f"The amount is at least {fmt_en(threshold)} lei. Is it a durable good "
+                    "(equipment, machinery, furniture), which is deducted through "
+                    "depreciation, or a service or consumables?"
+                ),
+                choices=(
+                    ("asset", "Bun durabil (se amortizează)", "Durable good (depreciated)"),
+                    ("service", "Serviciu sau consumabile", "Service or consumables"),
+                ),
+            )
         deductibility = target.business_deductibility or "full"
         return replace(moved, deductibility=deductibility, share=ONE, cap_key=None)
 
-    # mixed
-    mixed = share if share is not None else category.mixed_share
+    # mixed: a statutory share (vehicles: 50%) wins over a stated one
+    mixed = category.mixed_share if category.mixed_share is not None else share
     cap_key = None if is_asset else target.cap_key
     deductibility = "depreciation" if is_asset else "limited"
     if mixed is None:
@@ -447,9 +793,32 @@ def _with_text(treatment: ClassifiedTreatment, rules: Rules) -> ClassifiedTreatm
         ro, en = _asset_notes(treatment, rules)
         notes_ro.extend(ro)
         notes_en.extend(en)
-    if treatment.deductibility != "none" or treatment.question_ro is not None:
+    asked = treatment.question_ro is not None and not treatment.personal_use
+    if treatment.deductibility != "none" or asked:
         notes_ro.extend(treatment.doc_notes_ro)
         notes_en.extend(treatment.doc_notes_en)
+    if treatment.no_document and "no_document" in rules.documents:
+        notes_ro.append(rules.documents["no_document"].note_ro)
+        notes_en.append(rules.documents["no_document"].note_en)
+    cap = rules.caps.get(category.cap_key or "") if category is not None else None
+    if cap is not None and cap.valid_from is not None and treatment.deductibility == "none":
+        notes_ro.append(cap.note_ro)
+        notes_en.append(cap.note_en)
+    if (
+        treatment.deductibility == "depreciation"
+        and treatment.useful_life_years is None
+        and (category is None or category.asset_class is None)
+    ):
+        notes_ro.append(
+            "Nu cunosc durata de amortizare a acestui bun: nu se calculează amortizare până "
+            "nu o spui. Șterge înregistrarea și trimite-o din nou cu durata, de exemplu "
+            "«utilaj 8000 lei factură, amortizare 5 ani»."
+        )
+        notes_en.append(
+            "I do not know the useful life of this item: no depreciation is computed until "
+            "you state it. Remove the record and send it again with the life, for example "
+            "'machine 8000 lei invoice, depreciation 5 years'."
+        )
     if treatment.needs_review:
         notes_ro.append(
             "De verificat: regula nu este confirmată pe textul oficial sau depinde de o "

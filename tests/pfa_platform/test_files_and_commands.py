@@ -40,7 +40,7 @@ async def test_photo_is_stored_read_and_filed(bot: Bot) -> None:
     assert bot.telegram.of("getFile")[-1]["file_id"] == "photo1"  # the largest size
     assert bot.telegram.last_text() == (
         "Trecut în registru: 45,50 lei · echipamente · deductibil integral · bon 77 · "
-        "10.03.2026 · nr. 1\n   Temei: art. test alin. (4) [C1]"
+        "10.03.2026 · nr. 1\n   Temei: art. test alin. (4)"
         "\nPlată: bancă (presupus). Dacă ai plătit cash, răspunde „numerar”."
     )
     document = bot.db.scalar(select(PfaDocument))

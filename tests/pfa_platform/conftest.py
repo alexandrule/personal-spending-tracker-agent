@@ -138,7 +138,7 @@ def fake_classify(entry: Entry, profile: Any) -> Treatment:
             share=Decimal("0.5"),
             question_ro="Mașina este folosită doar pentru activitate?",
             question_en="Is the car used only for the business?",
-            source="art. test alin. (7) [C2]",
+            source="art. test alin. (7)",
         )
     return Treatment(
         category="echipamente",
@@ -146,7 +146,7 @@ def fake_classify(entry: Entry, profile: Any) -> Treatment:
         label_en="equipment",
         deductibility="full",
         share=Decimal(1),
-        source="art. test alin. (4) [C1]",
+        source="art. test alin. (4)",
         needs_review=entry.description == "toner",
     )
 
@@ -346,7 +346,7 @@ class Bot:
         await self.text(chat_id, "/start", lang)
         await self.tap(chat_id, "ob:regime:sistem_real", lang)
         await self.tap(chat_id, "ob:vat:0", lang)
-        await self.tap(chat_id, "ob:insurance:0", lang)
+        await self.tap(chat_id, "ob:insurance:none", lang)
 
 
 @pytest.fixture()

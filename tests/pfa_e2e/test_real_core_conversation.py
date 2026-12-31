@@ -38,7 +38,11 @@ from tests.pfa_platform.conftest import Bot
 ANA = 4242
 TODAY = date(2026, 6, 16)  # a Tuesday with a published BNR rate in the fixture
 NOW = datetime(2026, 6, 16, 9, 30, tzinfo=UTC)
-USD_RATE = Decimal("4.4016")  # tests/pfa/fixtures/nbrfxrates2026.xml, 16.06.2026
+# OMFP 170/2015 cap. II pct. 18: the BNR rate of the last banking day BEFORE the operation,
+# so an operation of 16.06.2026 uses the rate published on 15.06.2026 (4.4015), not the
+# rate of the day itself (4.4016). tests/pfa/fixtures/nbrfxrates2026.xml
+USD_RATE = Decimal("4.4015")
+USD_RATE_SAME_DAY = Decimal("4.4016")
 FIXTURE = Path(__file__).parents[1] / "pfa" / "fixtures" / "nbrfxrates2026.xml"
 D = Decimal
 
@@ -143,7 +147,7 @@ def journal_rows(xlsx: bytes) -> tuple[list[tuple], tuple]:
         if isinstance(cells[1], datetime | date):
             day = cells[1].date() if isinstance(cells[1], datetime) else cells[1]
             rows.append((day, cells[2], *money(cells[4:8])))
-        elif cells[3] == "Total":
+        elif cells[3] == "Total an":
             totals = money(cells[4:8])
     return rows, totals
 
@@ -159,12 +163,16 @@ async def test_from_start_to_exported_registers_with_the_real_core(
     def records() -> list[PfaRecord]:
         return list(db_session.scalars(select(PfaRecord).order_by(PfaRecord.seq)))
 
-    # --- sign-up: /start and three taps (one country registered: no country question)
+    # --- sign-up: /start, the country (Romania and Moldova are registered) and three taps
     await chat.say("/start")
-    assert "1/3 · Cum este impozitat PFA-ul tău?" in chat.last_reply()
+    assert "1/4 · În ce țară îți desfășori activitatea?" in chat.last_reply()
+    await chat.tap("ob:country:RO", "România")
+    assert chat.last_reply() == "2/4 · Cum este impozitat PFA-ul tău?"
     await chat.tap("ob:regime:sistem_real", "Sistem real")
     await chat.tap("ob:vat:0", "Nu (TVA)")
-    response = await chat.tap("ob:insurance:0", "Nu (angajat sau pensionar)")
+    assert "Ești și angajat sau pensionar?" in chat.last_reply()
+    assert [b["text"] for b in bot.telegram.last_buttons(ANA)] == ["Nu", "Angajat", "Pensionar"]
+    response = await chat.tap("ob:insurance:none", "Nu (angajat sau pensionar)")
     assert response.action == "onboarding_done"
     assert "/nume" in chat.last_reply()
     await chat.say("/nume Ana Popescu")
@@ -180,7 +188,7 @@ async def test_from_start_to_exported_registers_with_the_real_core(
     assert "45,00 lei" in chat.last_reply()
 
     # --- one message with two entries
-    response = await chat.say("domeniu 55 lei factura 89 card\ncurs online 120 lei factura 90 card")
+    response = await chat.say("domeniu 55 lei factura 89 card\ncontabil 120 lei factura 90 card")
     assert response.action == "saved"
     assert chat.last_reply().startswith("Trecut în registru (2):")
 
@@ -214,13 +222,13 @@ async def test_from_start_to_exported_registers_with_the_real_core(
     await chat.say("încasat 1500 lei factura 12 de la Client SRL prin bancă")
     assert chat.last_reply().startswith("Trecut în registru: încasare 1.500,00 lei")
 
-    # --- a USD expense, converted with the BNR rate of the day (fixture)
+    # --- a USD expense, converted with the BNR rate of the last banking day before it
     await chat.say("hosting 20 USD invoice 77 card")
     hosting = records()[-1]
     assert (hosting.original_amount, hosting.original_currency) == (D("20.00"), "USD")
-    assert hosting.fx_rate == USD_RATE
-    assert hosting.amount == D("88.03")  # 20 × 4.4016 = 88.032
-    assert "88,03 lei" in chat.last_reply() and "20,00 USD × 4,4016" in chat.last_reply()
+    assert hosting.fx_rate == USD_RATE and hosting.fx_rate != USD_RATE_SAME_DAY
+    assert hosting.amount == D("88.03")  # 20 × 4.4015 = 88.03
+    assert "88,03 lei" in chat.last_reply() and "20,00 USD × 4,4015" in chat.last_reply()
 
     # --- a receipt photo (LIDL, 66,47 lei, card, 15.06.2026)
     image = b"synthetic receipt"
@@ -228,7 +236,8 @@ async def test_from_start_to_exported_registers_with_the_real_core(
         image = render_receipt(LIDL, angle=1.0, blur=0.6)
     response = await chat.photo(image, f"[photo of a LIDL receipt, read by: {receipt_reader}]")
     # Whatever the bot asks about the receipt, the user answers with one tap each time:
-    # "yes, file it" when the reader was unsure, "personal" for the groceries.
+    # "yes, file it" when the reader was unsure, then "Nu trece în registru": groceries are
+    # personal spending, which is not an operation of the business and is not filed.
     for _ in range(3):
         if response.action != "question":
             break
@@ -237,13 +246,16 @@ async def test_from_start_to_exported_registers_with_the_real_core(
         if f"rc:{receipt.seq}:ok" in callbacks:
             response = await chat.tap(f"rc:{receipt.seq}:ok", "Da, trece în registru")
         else:
-            response = await chat.tap(f"rc:{receipt.seq}:personal", "Personal")
-    assert response.action == "saved"
+            assert "Pare o cheltuială personală" in chat.last_reply()
+            labels = [b["text"] for b in bot.telegram.last_buttons(ANA)]
+            assert labels == ["E pentru activitate", "Nu trece în registru"]
+            response = await chat.tap(f"rc:{receipt.seq}:c1", "Nu trece în registru")
+    assert response.action == "personal_not_filed"
+    assert "Nu am trecut-o în registru" in chat.last_reply()
     receipt = records()[-1]
     assert (receipt.amount, receipt.date, receipt.doc_type) == (D("66.47"), date(2026, 6, 15), "bon")
-    assert (receipt.payment, receipt.source) == ("bank", "photo")
-    assert receipt.buyer_code_on_receipt is False
-    assert db_session.scalar(select(PfaDocument)) is not None
+    assert (receipt.status, receipt.source) == ("deleted", "photo")
+    assert db_session.scalar(select(PfaDocument)) is None  # the photo is not kept either
 
     # --- the books
     await chat.say("/registru")
@@ -258,18 +270,18 @@ async def test_from_start_to_exported_registers_with_the_real_core(
     rows, totals = journal_rows(xlsx)
     # Exactly what was sent, in date order: receipts cash/bank, payments cash/bank.
     zero = D("0.00")
+    # The personal groceries (LIDL, 66,47 lei) are not in the journal.
     assert [(row[0], *row[2:]) for row in rows] == [
-        (date(2026, 6, 15), zero, zero, zero, D("66.47")),  # LIDL receipt, card
         (TODAY, zero, zero, D("245.50"), zero),  # toner, cash
         (TODAY, zero, zero, D("45.00"), zero),  # printer paper, cash
         (TODAY, zero, zero, zero, D("55.00")),  # domain, card
-        (TODAY, zero, zero, zero, D("120.00")),  # course, card
+        (TODAY, zero, zero, zero, D("120.00")),  # accountant, card
         (TODAY, zero, zero, D("300.00"), zero),  # utilities, cash after the fix
         (TODAY, zero, D("1500.00"), zero, zero),  # income, bank
         (TODAY, zero, zero, zero, D("88.03")),  # hosting, 20 USD
     ]
-    assert "FF-1234" in rows[1][1] and "0123" in rows[0][1]
-    assert totals == (zero, D("1500.00"), D("590.50"), D("329.50"))
+    assert "FF-1234" in rows[0][1]
+    assert totals == (zero, D("1500.00"), D("590.50"), D("263.03"))
     assert pdf.startswith(b"%PDF") and len(pdf) > 2000
     from openpyxl import load_workbook
 
@@ -285,12 +297,17 @@ async def test_from_start_to_exported_registers_with_the_real_core(
     fiscal = country.build_fiscal_register(core_records, profile)
     taxes = country.estimate_taxes(fiscal, profile)
     assert fiscal.gross_income == D("1500")
-    # Utilities count at 30%; the personal groceries not at all.
+    # Utilities count at 30%; the personal groceries are not in the books at all.
     by_seq = {r.seq: r for r in records()}
     assert by_seq[utilities.seq].share == D("0.3000")
-    assert by_seq[receipt.seq].deductibility == "none"
-    assert fiscal.total_deductible + fiscal.non_deductible == D("920")  # every lei paid out
-    assert fiscal.non_deductible >= D("66") + D("210")  # groceries + 70% of the utilities
+    assert by_seq[receipt.seq].status == "deleted"
+    assert fiscal.total_deductible + fiscal.non_deductible == D("853.53")  # every lei filed
+    assert fiscal.non_deductible == D("210")  # 70% of the utilities
+    # No internal confidence tag reaches the user, in any reply.
+    for step in chat.steps:
+        for reply in step["bot"]:
+            for tag in ("[C1]", "[C2]", "[UNCONFIRMED]", "[CONFIRMED]"):
+                assert tag not in reply.get("text", "")
 
     # --- the user's data and deleting the account
     response = await chat.say("/datele_mele")
@@ -298,7 +315,10 @@ async def test_from_start_to_exported_registers_with_the_real_core(
     mine = json.loads(bot.telegram.of("sendDocument", ANA)[-1]["data"])
     assert mine["user"]["holder_name"] == "Ana Popescu"
     assert (mine["user"]["country"], mine["user"]["regime"]) == ("RO", "sistem_real")
-    assert len(mine["records"]) == 8 and len(mine["documents"]) == 1
+    # Seven filed records and the receipt that was not filed (kept as "deleted", shown to
+    # the user as their data); its photo was removed.
+    assert len(mine["records"]) == 8 and len(mine["documents"]) == 0
+    assert [r["status"] for r in mine["records"]].count("deleted") == 1
     assert {r["book_currency"] for r in mine["records"]} == {"RON"}
     await chat.say("/sterge_cont")
     response = await chat.tap("del:yes", "Da, șterge tot")
@@ -313,13 +333,14 @@ async def test_from_start_to_exported_registers_with_the_real_core(
     report = {
         "what": "PFA bot, real core, fake Telegram: from /start to the exported registers",
         "receipt_photo_read_by": receipt_reader,
-        "fx": f"BNR fixture, 1 USD = {USD_RATE} RON on {TODAY.isoformat()}",
+        "fx": f"BNR fixture, 1 USD = {USD_RATE} RON (rate of the banking day before "
+        f"{TODAY.isoformat()})",
         "from_start_to_export": {
             "user_messages": sum(s["user"]["kind"] == "message" for s in to_export),
             "user_taps": sum(s["user"]["kind"] == "tap" for s in to_export),
             "user_photos": sum(s["user"]["kind"] == "photo" for s in to_export),
             "user_actions_total": steps_to_export,
-            "entries_filed": 8,
+            "entries_filed": 7,
             "bot_processing_seconds": round(seconds_to_export, 3),
             "slowest_step_ms": max(s["ms"] for s in to_export),
         },
@@ -353,3 +374,105 @@ async def test_from_start_to_exported_registers_with_the_real_core(
 
     assert steps_to_export <= 20
     assert seconds_to_export < 30
+
+
+async def test_rules_reach_the_user_through_the_bot_with_the_real_core(
+    db_session: Session, tmp_path: Path, real_core: tuple[PfaCore, str]
+) -> None:
+    """The verified rules, end to end: pensioner (no CAS), the share and the fixed-asset
+    life read from the message or asked with one tap, client gifts as protocol, and an
+    unrecognised item over 5.000 lei that is not expensed in full without a question."""
+    core, _ = real_core
+    bot = Bot(db_session, tmp_path / "pfa", core=core)
+    bot.now = NOW
+    chat = Conversation(bot)
+
+    def records() -> list[PfaRecord]:
+        return list(db_session.scalars(select(PfaRecord).order_by(PfaRecord.seq)))
+
+    await chat.say("/start")
+    await chat.tap("ob:country:RO", "România")
+    await chat.tap("ob:regime:sistem_real", "Sistem real")
+    await chat.tap("ob:vat:0", "Nu (TVA)")
+    response = await chat.tap("ob:insurance:emp", "Angajat")
+    assert "24.300 lei" in chat.last_reply()  # 6 × 4.050 lei, in plain words
+    response = await chat.tap("ob:salary:1", "Da, cel puțin 24.300 lei")
+    assert response.action == "onboarding_done"
+
+    await chat.say("încasat 60000 lei factura 1 prin bancă")
+
+    # The share is in the message: filed at 30% with no question (art. 68 alin. (5) lit. i)).
+    response = await chat.say("factura telefonului 100 lei factura 7 card, 30% pentru activitate")
+    assert response.action == "saved"
+    assert (records()[-1].deductibility, records()[-1].share) == ("limited", D("0.3000"))
+
+    # Fuel also used privately: 50% (art. 68 alin. (7) lit. k)), not "personal".
+    response = await chat.say("motorină 200 lei bon 12 card, mașina e folosită și personal")
+    assert response.action == "saved"
+    assert records()[-1].share == D("0.5000")
+
+    # Gifts for clients are protocol within its cap, not personal spending.
+    response = await chat.say("cadouri pentru clienți 300 lei factura 8 card")
+    assert response.action == "saved"
+    assert (records()[-1].category, records()[-1].cap_key) == ("protocol", "protocol")
+
+    # A laptop over the threshold: the life is asked with one tap and stored.
+    response = await chat.say("laptop Dell 6500 lei factura 9 card")
+    assert response.action == "question"
+    assert "amortizezi" in chat.last_reply()
+    laptop = records()[-1]
+    life_buttons = [b for b in bot.telegram.last_buttons(ANA) if "ani" in b["text"]]
+    assert [b["text"] for b in life_buttons] == ["2 ani", "3 ani", "4 ani"]
+    response = await chat.tap(life_buttons[1]["callback_data"], "3 ani")
+    assert response.action == "saved"
+    laptop = records()[-1]
+    assert (laptop.deductibility, laptop.useful_life_years) == ("depreciation", 3)
+
+    # The life and the commissioning date stated in the message: no question at all.
+    response = await chat.say(
+        "mobilier birou 7200 lei factura 10 card, amortizare 9 ani, pus în funcțiune 10.06.2026"
+    )
+    assert response.action == "saved"
+    desk = records()[-1]
+    assert (desk.useful_life_years, desk.put_into_use) == (9, date(2026, 6, 10))
+    assert desk.date == TODAY  # the commissioning date is not the payment date
+
+    # Something the rules do not recognise, 8.000 lei: "for the activity" is not enough.
+    response = await chat.say("strung industrial 8000 lei factura 11 card")
+    assert response.action == "question"
+    lathe = records()[-1]
+    response = await chat.tap(f"rc:{lathe.seq}:full", "100% activitate")
+    assert response.action == "question"
+    assert [b["text"] for b in bot.telegram.last_buttons(ANA)][:2] == [
+        "Bun durabil (se amortizează)",
+        "Serviciu sau consumabile",
+    ]
+    assert records()[-1].status == "pending" and records()[-1].deductibility != "full"
+    response = await chat.tap(f"rc:{lathe.seq}:c0", "Bun durabil (se amortizează)")
+    assert response.action == "saved"
+    assert records()[-1].deductibility == "depreciation"
+    assert "⚠ de verificat" in chat.last_reply()
+
+    # No document: nothing is deducted, and the reply says why.
+    response = await chat.say("consumabile birou 90 lei numerar, n-am factură")
+    assert response.action == "saved"
+    assert records()[-1].deductibility == "none"
+    assert records()[-1].doc_type == "other"  # "n-am factură" is not an invoice
+    assert "Fără document justificativ nu se deduce" in chat.last_reply()
+    assert "· factură ·" not in chat.last_reply()
+
+    await chat.say("/registru")
+    summary = chat.last_reply()
+    assert "Deduceri care depind de reguli încă de verificat:" in summary
+    for tag in ("[C1]", "[C2]", "[UNCONFIRMED]"):
+        assert tag not in summary
+
+    # /profil: the user becomes a pensioner; the estimate then has no CAS (art. 150 alin. (1)).
+    before = chat.last_reply()
+    assert "CAS (pensie): 12.150,00 lei" in before
+    await chat.say("/profil")
+    assert "angajat, salariu brut de cel puțin 24.300 lei pe an" in chat.last_reply()
+    response = await chat.tap("pf:ins:pen", "Pensionar")
+    assert response.action == "profile_saved"
+    await chat.say("/registru")
+    assert "CAS (pensie): 0,00 lei (nu se datorează: pensionar)" in chat.last_reply()

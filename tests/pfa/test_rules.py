@@ -2,6 +2,7 @@
 
 import copy
 import json
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -50,16 +51,22 @@ def test_2026_loads_with_the_values_from_the_notes():
 
 
 def test_journal_columns_are_the_official_eight_in_order():
-    assert load_rules(2026).journal_columns == (
+    """OMFP 170/2015, anexa 3: Registrul-jurnal de încasări și plăți (cod 14-1-1/b)."""
+    rules = load_rules(2026)
+    assert rules.journal_columns == (
         "Nr. crt.",
-        "Data",
+        "Data operațiunii de încasare/plată",
         "Documentul (fel, număr)",
-        "Felul operațiunii (explicații)",
+        "Explicații",
         "Încasări – Numerar",
         "Încasări – Bancă",
         "Plăți – Numerar",
         "Plăți – Bancă",
     )
+    journal = rules.raw["journal"]
+    assert journal["column_numbers"] == ["0", "1", "2", "3", "4", "5", "6", "7"]
+    assert journal["page_label"] == "Nr. pagină"
+    assert journal["confidence"] == "CONFIRMED"
 
 
 def test_every_money_rule_has_reference_and_confidence():
@@ -81,24 +88,102 @@ def test_every_money_rule_has_reference_and_confidence():
             assert item.confidence in CONFIDENCE_LEVELS
 
 
-def test_unconfirmed_rules_are_flagged_for_review():
+def test_rules_the_verifier_confirmed_are_not_flagged():
     rules = load_rules(2026)
-    # Marked UNCONFIRMED in the notes.
-    assert rules.depreciation_start.needs_review
-    assert rules.eur_info.needs_review
-    assert rules.eur_rate is None  # the notes give no euro rate: none is invented
-    assert rules.asset_classes["telefon"].needs_review
-    assert rules.asset_classes["mobilier"].needs_review
-    assert rules.contributions["loss_carry_forward"].needs_review
-    assert rules.categories["contabilitate"].needs_review  # Norme list not seen
-    assert rules.categories["deplasare"].needs_review
-    # Conflicting sources or missing limit: verify.
-    assert rules.categories["sponsorizare"].needs_review
-    assert rules.caps["pepp"].needs_review
-    # Confirmed by two sources.
-    assert not rules.categories["combustibil"].needs_review
-    assert not rules.caps["protocol"].needs_review
-    assert not rules.rates["cas"].needs_review
+    assert "CONFIRMED" in CONFIDENCE_LEVELS
+    for item in (
+        rules.rates["cas"],
+        rules.rates["cass"],
+        rules.rates["income_tax"],
+        rules.thresholds["cass_floor"],
+        rules.depreciation_start,
+        rules.eur_info,
+        rules.contributions["loss_carry_forward"],
+        rules.contributions["cass_floor_difference"],
+        rules.contributions["cass_loss_year"],
+        rules.contributions["other_insurance"],
+        rules.categories["contabilitate"],
+        rules.categories["deplasare"],
+        rules.categories["combustibil"],
+        rules.categories["sponsorizare"],
+        rules.caps["protocol"],
+        rules.caps["pepp"],
+        rules.caps["burse_private"],
+    ):
+        assert item.confirmed and not item.needs_review, item.legal_ref
+    # The exact references the verifier quoted.
+    assert rules.rates["cas"].legal_ref == "Cod fiscal art. 138 lit. a)"
+    assert "art. 174 alin. (2)" in rules.contributions["cass_loss_year"].legal_ref
+    assert "art. 150 alin. (1)" in rules.contributions["other_insurance"].legal_ref
+    assert "art. 28 alin. (12) lit. a)" in rules.depreciation_start.legal_ref
+    assert "pct. 7 alin. (6)" in rules.eur_info.legal_ref
+    assert "art. 118 alin. (4)" in rules.contributions["loss_carry_forward"].legal_ref
+
+
+def test_rules_still_unverified_keep_their_flag():
+    rules = load_rules(2026)
+    assert rules.eur_rate is None  # the 2026 annual average is not published: none is invented
+    for asset in rules.asset_classes.values():
+        assert asset.needs_review  # HG 2139/2004 was not read
+    assert rules.documents["payment_proof_only"].needs_review
+    assert rules.categories["imbracaminte"].needs_review  # work-clothing exception
+    assert rules.categories["alte_cheltuieli"].needs_review  # nature not recognised
+    assert rules.raw["fixed_assets"]["entry_value_non_vat_payer"]["confidence"] == "UNCONFIRMED"
+    assert rules.raw["rounding"]["confidence"] == "UNCONFIRMED"
+    flagged = [c.key for c in rules.categories.values() if c.needs_review]
+    assert sorted(flagged) == ["alte_cheltuieli", "imbracaminte"]
+
+
+def test_caps_changed_by_the_verified_text():
+    """Cod fiscal art. 68 alin. (5): lit. a) private scholarships 5%; lit. g¹), g²), s)
+    400 euro each for payments from 1 March 2026 (OUG 8/2026 art. 10 alin. (10));
+    art. 68 alin. (7) lit. k³): sponsorship and mecenat are not deductible."""
+    rules = load_rules(2026)
+    assert rules.caps["burse_private"].rate == Decimal("0.05")
+    assert "art. 68 alin. (5) lit. a)" in rules.caps["burse_private"].legal_ref
+    for key in ("pepp", "pensie_ocupationala", "etf"):
+        cap = rules.caps[key]
+        assert cap.amount_eur == Decimal(400)
+        assert cap.valid_from == date(2026, 3, 1)
+    assert rules.caps["sanatate"].valid_from is None
+    assert "k³" in rules.caps["sponsorizare"].legal_ref
+    assert "burs" in rules.caps["protocol"].note_ro.lower()  # base excludes scholarships
+
+
+def test_fx_day_and_retention_are_in_the_data():
+    """OMFP 170/2015 cap. II pct. 18 (rate of the last banking day before the operation);
+    cap. IV pct. 1¹ via OMF 1447/2023 (5 years from 1 July of the following year)."""
+    rules = load_rules(2026)
+    assert rules.fx_rate_day == "previous_banking_day"
+    assert "OMFP 170/2015" in rules.fx_info.legal_ref
+    assert rules.retention_years == 5
+    assert rules.retention_until() == date(2032, 7, 1)
+
+
+def test_annual_eur_rate_can_be_configured(monkeypatch, raw):
+    rules = load_rules(2026)
+    monkeypatch.delenv("PFA_EUR_AVERAGE_RATE_2026", raising=False)
+    assert rules.annual_eur_rate() is None
+    monkeypatch.setenv("PFA_EUR_AVERAGE_RATE_2026", "5.0912")
+    assert rules.annual_eur_rate() == Decimal("5.0912")
+    for bad in ("0", "-1", "abc", ""):
+        monkeypatch.setenv("PFA_EUR_AVERAGE_RATE_2026", bad)
+        assert rules.annual_eur_rate() is None
+    # A value in the rules file wins over the environment.
+    raw["euro"]["annual_average_rate"] = "5.05"
+    monkeypatch.setenv("PFA_EUR_AVERAGE_RATE_2026", "4")
+    assert parse_rules(raw).annual_eur_rate() == Decimal("5.05")
+
+
+def test_utilities_in_the_owners_name_stay_deductible():
+    """Norme metodologice, Titlul IV, pct. 7 alin. (5): utilities of a rented or lent space
+    are deductible even with the bill in the owner's name."""
+    rules = load_rules(2026)
+    assert "proprietarului" in rules.categories["utilitati"].note_ro
+    assert "deductibile și când factura este pe numele proprietarului" in (
+        rules.categories["utilitati"].note_ro
+    )
+    assert rules.categories["utilitati"].confirmed
 
 
 def test_categories_the_product_needs_exist_with_both_languages():
@@ -208,5 +293,12 @@ def test_review_document_lists_every_rule_with_reference_and_confidence():
         assert category.legal_ref in text
     for cap in rules.caps.values():
         assert cap.label_ro in text
+    assert "CONFIRMAT (verificat pe textul oficial)" in text
     assert "NECONFIRMAT – de verificat" in text
     assert "48.600,00" in text and "291.600,00" in text
+    assert "OMFP 170/2015 cap. II pct. 18" in text  # the exchange-rate day
+    assert "01.03.2026" in text  # caps that start on 1 March 2026
+    review = text.split("## 9.")[1]
+    for label in ("Durată de amortizare", "Rotunjirea sumelor", "Cursul mediu anual al euro"):
+        assert label in review
+    assert "Servicii de contabilitate" not in review  # confirmed: not in the review list

@@ -6,6 +6,7 @@ applied silently.
 """
 
 import json
+import os
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
@@ -15,7 +16,11 @@ from pathlib import Path
 from typing import Any
 
 RULES_DIR = Path(__file__).resolve().parent
-CONFIDENCE_LEVELS = ("C2", "C1", "UNCONFIRMED")
+# CONFIRMED: checked against the official text, with the exact article. C2 / C1: two or
+# more / one secondary source. UNCONFIRMED: not checked; shown as "de verificat".
+CONFIDENCE_LEVELS = ("CONFIRMED", "C2", "C1", "UNCONFIRMED")
+FX_RATE_DAYS = ("previous_banking_day", "same_day")
+EUR_RATE_ENV = "PFA_EUR_AVERAGE_RATE_{year}"
 DEDUCTIBILITIES = ("full", "limited", "none", "depreciation")
 CAP_TYPES = ("percent", "eur_per_year", "unknown", "not_deductible")
 CAP_BASES = ("gross_income", "gross_income_minus_other_deductible", "salary_expenses")
@@ -52,6 +57,11 @@ class Sourced:
         """True when the product must show "de verificat" instead of applying silently."""
         return self.verify or self.confidence == "UNCONFIRMED"
 
+    @property
+    def confirmed(self) -> bool:
+        """True when the rule was checked against the official text."""
+        return self.confidence == "CONFIRMED" and not self.verify
+
 
 @dataclass(frozen=True)
 class Rate(Sourced):
@@ -77,6 +87,7 @@ class Cap(Sourced):
     rate: Decimal | None = None
     base: str | None = None
     amount_eur: Decimal | None = None
+    valid_from: date | None = None  # payments before this date are not deductible
 
 
 @dataclass(frozen=True)
@@ -111,6 +122,8 @@ class Category(Sourced):
     business_deductibility: str | None = None
     hints_resolve: bool = False  # a business/personal word in the text answers the question
     vehicle: bool = False
+    # Supplies for equipment ("toner imprimantă"): wins over an equipment word in the text.
+    overrides_assets: bool = False
 
 
 @dataclass(frozen=True)
@@ -143,6 +156,11 @@ class Rules:
     journal_columns: tuple[str, ...]
     d212_deadline: date | None
     raw: dict[str, Any] = field(repr=False, compare=False, default_factory=dict)
+    # Which day's official rate converts a foreign-currency operation (FX_RATE_DAYS).
+    fx_rate_day: str = "same_day"
+    fx_info: Sourced | None = None
+    retention: Sourced | None = None  # how long the registers and documents are kept
+    retention_years: int | None = None
 
     def category(self, key: str) -> Category | None:
         return self.categories.get(key)
@@ -150,6 +168,30 @@ class Rules:
     def row(self, key: str) -> dict[str, str]:
         """Label and legal reference of one fiscal-register row."""
         return self.raw["fiscal_register"]["rows"][key]
+
+    def annual_eur_rate(self) -> Decimal | None:
+        """Annual average EUR rate for the caps set in euro, or None when not yet known.
+
+        The rule data wins; otherwise the owner may supply it through the environment
+        variable ``PFA_EUR_AVERAGE_RATE_<year>`` (for example ``5.0985``). A value that is
+        not a positive number is ignored: a cap is never computed from a bad rate.
+        """
+        if self.eur_rate is not None:
+            return self.eur_rate
+        text = os.environ.get(EUR_RATE_ENV.format(year=self.tax_year), "").strip()
+        if not text:
+            return None
+        try:
+            value = Decimal(text.replace(",", "."))
+        except InvalidOperation:
+            return None
+        return value if value.is_finite() and value > 0 else None
+
+    def retention_until(self, year: int | None = None) -> date | None:
+        """Last day the registers and documents of ``year`` must be kept, by the rule data."""
+        if self.retention_years is None:
+            return None
+        return date((year or self.tax_year) + 1 + self.retention_years, 7, 1)
 
 
 def available_years() -> tuple[int, ...]:
@@ -258,6 +300,7 @@ def parse_rules(data: dict[str, Any]) -> Rules:
         if cap_type not in CAP_TYPES:
             raise RulesError(f"{where}: type must be one of {CAP_TYPES}")
         rate = base = amount_eur = None
+        valid_from = item.get("valid_from")
         if cap_type == "percent":
             rate = _dec(_need(item, "rate", where), f"{where}.rate")
             base = _need(item, "base", where)
@@ -277,6 +320,7 @@ def parse_rules(data: dict[str, Any]) -> Rules:
             rate=rate,
             base=base,
             amount_eur=amount_eur,
+            valid_from=date.fromisoformat(valid_from) if valid_from else None,
             **_sourced_fields(item, where),
         )
 
@@ -357,6 +401,7 @@ def parse_rules(data: dict[str, Any]) -> Rules:
             business_deductibility=item.get("business_deductibility"),
             hints_resolve=bool(item.get("hints_resolve", False)),
             vehicle=bool(item.get("vehicle", False)),
+            overrides_assets=bool(item.get("overrides_assets", False)),
             **_sourced_fields(item, where),
         )
     for key, category in categories.items():
@@ -394,6 +439,15 @@ def parse_rules(data: dict[str, Any]) -> Rules:
         row = _need(_need(register, "rows", "fiscal_register"), row_key, "fiscal_register.rows")
         if not (row.get("ro") and row.get("en") and row.get("legal_ref")):
             raise RulesError(f"fiscal_register.rows.{row_key}: needs ro, en and legal_ref")
+
+    fx = data.get("fx")
+    fx_day = fx.get("rate_day", "same_day") if fx else "same_day"
+    if fx_day not in FX_RATE_DAYS:
+        raise RulesError(f"fx.rate_day must be one of {FX_RATE_DAYS}")
+    retention = data.get("documents", {}).get("retention")
+    retention_years = retention.get("years") if retention else None
+    if retention is not None and not (isinstance(retention_years, int) and retention_years > 0):
+        raise RulesError("documents.retention.years must be a positive integer")
 
     deadline = data.get("deadlines", {}).get("d212")
     hints = {k: tuple(v) for k, v in data.get("hints", {}).items()}
@@ -447,4 +501,8 @@ def parse_rules(data: dict[str, Any]) -> Rules:
         journal_columns=columns,
         d212_deadline=date.fromisoformat(deadline["date"]) if deadline else None,
         raw=data,
+        fx_rate_day=fx_day,
+        fx_info=_sourced(fx, "fx") if fx else None,
+        retention=_sourced(retention, "documents.retention") if retention else None,
+        retention_years=retention_years,
     )

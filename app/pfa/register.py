@@ -11,7 +11,7 @@ Every rate, threshold, cap and label comes from the rule data of the tax year
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.pfa.rules import Cap, Rules, Sourced, available_years, load_rules
@@ -26,9 +26,35 @@ DOC_LABELS_RO = {
     "chitanta": "Chitanță",
     "extras": "Extras de cont",
     "contract": "Contract",
-    "other": "Document",
-    "": "Document",
+    "other": "Document nespecificat",
+    "": "Document nespecificat",
 }
+
+
+def fx_day(operation_date: date, year: int | None = None) -> date:
+    """The day whose BNR rate converts a foreign-currency operation made on ``operation_date``.
+
+    OMFP 170/2015 cap. II pct. 18: the rate "din ultima zi bancară anterioară operațiunii".
+    The day before the operation is returned; a rate source that answers with the rate
+    published on or before the day it is given then lands on the last banking day before
+    the operation, also across weekends and public holidays.
+    """
+    years = available_years()
+    wanted = year if year is not None else operation_date.year
+    rules = load_rules(wanted if wanted in years else max(years))
+    if rules.fx_rate_day == "previous_banking_day":
+        return operation_date - timedelta(days=1)
+    return operation_date
+
+
+def cass_waiver_salary(year: int | None = None) -> Decimal:
+    """Yearly gross salary from which the CASS top-up is not owed (art. 174 alin. (7) lit. a)).
+
+    ``year`` None, or a year without rule data: the latest year that has rules.
+    """
+    years = available_years()
+    rules = load_rules(year if year in years else max(years))
+    return rules.thresholds["cass_floor"].amount
 
 
 # --------------------------------------------------------------------------- shared
@@ -91,9 +117,9 @@ class JournalTotals:
 @dataclass(frozen=True)
 class JournalRow:
     number: int  # Nr. crt.
-    date: date  # Data
+    date: date  # Data operațiunii de încasare/plată
     document: str  # Documentul (fel, număr)
-    explanation: str  # Felul operațiunii (explicații)
+    explanation: str  # Explicații
     receipts_cash: Decimal  # Încasări – Numerar
     receipts_bank: Decimal  # Încasări – Bancă
     payments_cash: Decimal  # Plăți – Numerar
@@ -138,6 +164,20 @@ class Journal:
     legal_ref: str = ""
     note_ro: str = ""
     note_en: str = ""
+    column_numbers: tuple[str, ...] = ()  # the official numbering of the columns, 0–7
+    page_label: str = ""  # "Nr. pagină", printed above the table
+    monthly_total_label: str = "Total luna"
+    missing_documents: int = 0  # rows filed without saying which document supports them
+
+    def month_totals(self, month: int) -> JournalTotals | None:
+        return next((m.totals for m in self.monthly_totals if m.month == month), None)
+
+    def rows_by_month(self) -> tuple[tuple[int, tuple[JournalRow, ...], JournalTotals], ...]:
+        """Rows grouped by month, each group with its total ("se totalizează lunar")."""
+        return tuple(
+            (m.month, tuple(row for row in self.rows if row.date.month == m.month), m.totals)
+            for m in self.monthly_totals
+        )
 
 
 def _layout_rules(year: int) -> Rules:
@@ -219,6 +259,12 @@ def build_journal(records: Sequence[Record], year: int) -> Journal:
         legal_ref=layout["legal_ref"],
         note_ro=layout.get("note_ro", ""),
         note_en=layout.get("note_en", ""),
+        column_numbers=tuple(layout.get("column_numbers", ())),
+        page_label=layout.get("page_label", ""),
+        monthly_total_label=layout.get("monthly_total_label", "Total luna"),
+        missing_documents=sum(
+            1 for _, record in ordered if (record.doc_type or "other") == "other"
+        ),
     )
 
 
@@ -237,7 +283,7 @@ class RegisterLine:
     legal_ref: str
     how_ro: str
     how_en: str
-    confidence: str = "C2"
+    confidence: str = "CONFIRMED"
     needs_review: bool = False
     official: bool = True  # False: shown for information, not entered in the register
     is_total: bool = False
@@ -268,6 +314,22 @@ class CapResult:
     confidence: str
     needs_review: bool = False
     base: Decimal | None = None
+    # The limit cannot be computed yet (no annual average euro rate): this amount waits,
+    # neither deducted nor counted as non-deductible.
+    pending: Decimal = ZERO
+
+
+@dataclass(frozen=True)
+class ReviewAmount:
+    """Deductible expense that rests on one rule still marked "de verificat"."""
+
+    key: str
+    label_ro: str
+    label_en: str
+    amount: Decimal
+    legal_ref: str
+    why_ro: str = ""
+    why_en: str = ""
 
 
 @dataclass(frozen=True)
@@ -315,6 +377,10 @@ class FiscalRegister:
     flags: tuple[Flag, ...]
     note_ro: str = ""
     note_en: str = ""
+    # Per flagged rule, how much deductible expense depends on it (largest first).
+    review_amounts: tuple[ReviewAmount, ...] = ()
+    # Spent under caps set in euro whose limit cannot be computed yet; not deducted.
+    pending_caps: Decimal = ZERO
 
     @property
     def is_loss(self) -> bool:
@@ -436,6 +502,7 @@ def build_fiscal_register(
     share_limited: dict[str, Decimal] = {}
     capped: dict[str, Decimal] = {}
     non_ded: dict[str, Decimal] = {}  # label key -> amount
+    too_early: dict[str, Decimal] = {}  # cap key -> paid before the cap's valid_from
     unconfirmed_labels: list[str] = []
     asset_cost = ZERO
     threshold = rules.fixed_asset_threshold
@@ -455,6 +522,17 @@ def build_fiscal_register(
             continue
         if record.deductibility == "none":
             non_ded[record.category] = non_ded.get(record.category, ZERO) + amount
+            continue
+        record_cap = rules.caps.get(record.cap_key) if record.cap_key else None
+        if (
+            record.deductibility == "limited"
+            and record_cap is not None
+            and record_cap.valid_from is not None
+            and record.date < record_cap.valid_from
+        ):
+            # Paid before the deduction existed: not deductible (the rule names the date).
+            non_ded[record.category] = non_ded.get(record.category, ZERO) + amount
+            too_early[record.cap_key] = too_early.get(record.cap_key, ZERO) + amount
             continue
         deductible = amount * share
         if deductible < amount:
@@ -528,10 +606,17 @@ def build_fiscal_register(
         assets.append(charge)
         depreciation += charge.charge
         depreciation_lost += charge.not_deductible
-    if assets:
-        flags.add_rule("depreciation_start", rules.depreciation_start)
-        if not profile.vat_payer:
-            flags.add_rule("asset_value_includes_vat", rules.entry_value_info)
+        if record.put_into_use is None:
+            flags.add(
+                "depreciation_start",
+                "Mijloace fixe fără dată de punere în funcțiune: s-a luat data plății. "
+                + rules.depreciation_start.note_ro,
+                "Fixed assets with no commissioning date: the payment date was used. "
+                + rules.depreciation_start.note_en,
+                rules.depreciation_start.legal_ref,
+            )
+    if assets and not profile.vat_payer and rules.entry_value_info.needs_review:
+        flags.add_rule("asset_value_includes_vat", rules.entry_value_info)
 
     # ---- limited: by share
     row_limited = rules.row("deductible_limited")
@@ -561,7 +646,7 @@ def build_fiscal_register(
 
     # ---- limited: yearly caps (protocol last, its base depends on the others)
     salary = round_lei(full_by_cat.get("salarii", ZERO))
-    rate_eur = eur_rate if eur_rate is not None else rules.eur_rate
+    rate_eur = eur_rate if eur_rate is not None else rules.annual_eur_rate()
     cap_results: list[CapResult] = []
     protocol_like: list[tuple[str, Decimal]] = []
     for key in sorted(capped):
@@ -592,11 +677,13 @@ def build_fiscal_register(
                 deductible,
                 eligible - deductible,
                 cap.legal_ref,
-                f"Bază = venit brut {fmt_ro(gross)} − cheltuieli deductibile fără protocol "
-                f"{fmt_ro(other_deductible)} = {fmt_ro(base)}; plafon = {fmt_percent(cap.rate)} × "
+                f"Bază = venit brut {fmt_ro(gross)} − cheltuieli deductibile, altele decât "
+                f"bursele private și protocolul, {fmt_ro(other_deductible)} = {fmt_ro(base)}; "
+                f"plafon = {fmt_percent(cap.rate)} × "
                 f"bază = {fmt_ro(limit)}; cheltuit {fmt_ro(eligible)}; deductibil "
                 f"{fmt_ro(deductible)}; nedeductibil {fmt_ro(eligible - deductible)}.",
-                f"Base = gross income {fmt_ro(gross)} − deductible expenses other than protocol "
+                f"Base = gross income {fmt_ro(gross)} − deductible expenses other than private "
+                f"scholarships and protocol "
                 f"{fmt_ro(other_deductible)} = {fmt_ro(base)}; cap = {fmt_percent(cap.rate)} × "
                 f"base = {fmt_ro(limit)}; spent {fmt_ro(eligible)}; deductible "
                 f"{fmt_ro(deductible)}; not deductible {fmt_ro(eligible - deductible)}.",
@@ -651,7 +738,7 @@ def build_fiscal_register(
                 asset.how_ro,
                 asset.how_en,
                 confidence=rules.depreciation_start.confidence,
-                needs_review=True,
+                needs_review=asset.needs_review,
             )
         )
     lines.append(
@@ -665,7 +752,7 @@ def build_fiscal_register(
             f"Suma amortizării pe {len(assets)} mijloace fixe.",
             f"Sum of the depreciation of {len(assets)} fixed assets.",
             confidence=rules.depreciation_start.confidence,
-            needs_review=bool(assets),
+            needs_review=any(asset.needs_review for asset in assets),
             is_total=True,
         )
     )
@@ -711,7 +798,26 @@ def build_fiscal_register(
                 official=False,
             )
         )
+    pending_caps = ZERO
     for result in cap_results:
+        if result.pending > 0:
+            pending_caps += result.pending
+            lines.append(
+                RegisterLine(
+                    f"pending:{result.key}",
+                    "non_deductible",
+                    f"În așteptarea cursului mediu anual BNR (nededus încă): {result.label_ro}",
+                    f"Waiting for the annual average BNR rate (not deducted yet): "
+                    f"{result.label_en}",
+                    result.pending,
+                    result.legal_ref,
+                    result.how_ro,
+                    result.how_en,
+                    confidence=result.confidence,
+                    needs_review=True,
+                    official=False,
+                )
+            )
         if result.excess > 0:
             non_deductible += result.excess
             lines.append(
@@ -767,10 +873,10 @@ def build_fiscal_register(
                 f"Cost de achiziție mijloace fixe cumpărate în {year} (se deduce prin amortizare)",
                 f"Purchase cost of fixed assets bought in {year} (deducted through depreciation)",
                 round_lei(asset_cost),
-                "Cod fiscal art. 68 alin. (7) lit. h) (literă neconfirmată)",
+                "Cod fiscal art. 68 alin. (7) lit. h)",
                 "Suma plăților pentru mijloace fixe; nu este inclusă în totalul nedeductibil.",
                 "Sum of the payments for fixed assets; not included in the non-deductible total.",
-                confidence="C1",
+                confidence="CONFIRMED",
                 official=False,
             )
         )
@@ -793,14 +899,26 @@ def build_fiscal_register(
     )
 
     # ---- flags
+    review_amounts = _review_amounts(lines, rules)
     if unconfirmed_labels:
         names = ", ".join(unconfirmed_labels)
         flags.add(
             "unconfirmed_categories",
-            f"Categorii deduse după reguli neconfirmate pe textul oficial: {names}. De verificat.",
-            f"Categories deducted under rules not confirmed against the official text: {names}. "
-            "To be checked.",
+            f"Cheltuieli deduse a căror încadrare sau regulă trebuie verificată: {names}. "
+            "Sumele pe fiecare regulă sunt în lista «Deduceri de verificat».",
+            f"Deducted expenses whose classification or rule must be checked: {names}. The "
+            "amount per rule is in the list 'Deductions to check'.",
             "Cod fiscal art. 68; Norme metodologice",
+        )
+    for key in sorted(too_early):
+        cap = rules.caps[key]
+        flags.add(
+            f"cap_too_early:{key}",
+            f"{cap.label_ro}: {fmt_ro(too_early[key])} lei plătiți înainte de "
+            f"{cap.valid_from:%d.%m.%Y} nu se deduc. {cap.note_ro}",
+            f"{cap.label_en}: {fmt_ro(too_early[key])} lei paid before "
+            f"{cap.valid_from:%d.%m.%Y} are not deducted. {cap.note_en}",
+            cap.legal_ref,
         )
     if vat_unknown:
         flags.add(
@@ -837,7 +955,36 @@ def build_fiscal_register(
         flags=flags.as_tuple(),
         note_ro=layout.get("note_ro", ""),
         note_en=layout.get("note_en", ""),
+        review_amounts=review_amounts,
+        pending_caps=pending_caps,
     )
+
+
+def _review_amounts(lines: Sequence[RegisterLine], rules: Rules) -> tuple[ReviewAmount, ...]:
+    """Deducted amounts that depend on a rule marked "de verificat", largest first."""
+    items: list[ReviewAmount] = []
+    for line in lines:
+        if not line.needs_review or line.is_total or not line.official or line.amount <= 0:
+            continue
+        kind, _, key = line.key.partition(":")
+        why_ro = why_en = ""
+        if kind in ("full", "limited"):
+            category = rules.categories.get(key)
+            if category is not None:
+                why_ro, why_en = category.note_ro, category.note_en
+        elif kind == "cap":
+            cap = rules.caps.get(key)
+            if cap is not None:
+                why_ro, why_en = cap.note_ro, cap.note_en
+        elif kind == "asset":
+            why_ro = "Durata de amortizare sau data punerii în funcțiune a fost presupusă."
+            why_en = "The useful life or the commissioning date was assumed."
+        items.append(
+            ReviewAmount(
+                line.key, line.label_ro, line.label_en, line.amount, line.legal_ref, why_ro, why_en
+            )
+        )
+    return tuple(sorted(items, key=lambda item: (-item.amount, item.key)))
 
 
 def _cap_result(
@@ -908,10 +1055,12 @@ def _cap_result(
         if eur_rate is None:
             flags.add(
                 "eur_rate_missing",
-                "Lipsește cursul mediu anual BNR al euro: cheltuielile cu plafon în euro nu au "
-                "fost deduse. De verificat. " + rules.eur_info.note_ro,
-                "The annual average BNR euro rate is missing: expenses capped in euro were not "
-                "deducted. To be checked. " + rules.eur_info.note_en,
+                "Plafoanele în euro nu se pot calcula încă: cursul mediu anual BNR nu este "
+                "publicat sau configurat. Cheltuielile respective nu au fost deduse și apar "
+                "separat, «în așteptarea cursului». " + rules.eur_info.note_ro,
+                "The caps set in euro cannot be computed yet: the annual average BNR rate is "
+                "not published or configured. Those expenses were not deducted and are listed "
+                "separately, 'waiting for the rate'. " + rules.eur_info.note_en,
                 rules.eur_info.legal_ref,
             )
             return CapResult(
@@ -921,14 +1070,18 @@ def _cap_result(
                 eligible,
                 None,
                 ZERO,
-                eligible,
+                ZERO,
                 cap.legal_ref,
-                f"Plafon = {fmt_ro(cap.amount_eur, 0)} euro × curs mediu anual BNR (lipsă): nu "
-                f"se deduce nimic din {fmt_ro(eligible)} până la verificare.",
-                f"Cap = {fmt_ro(cap.amount_eur, 0)} euro × annual average BNR rate (missing): "
-                f"nothing of {fmt_ro(eligible)} is deducted until checked.",
+                f"Plafon = {fmt_ro(cap.amount_eur, 0)} euro × curs mediu anual BNR (încă "
+                f"nepublicat): plafonul nu se poate calcula; {fmt_ro(eligible)} lei așteaptă "
+                "cursul și nu sunt deduși deocamdată.",
+                f"Cap = {fmt_ro(cap.amount_eur, 0)} euro × annual average BNR rate (not "
+                f"published yet): the cap cannot be computed; {fmt_ro(eligible)} lei wait for "
+                "the rate and are not deducted for now.",
                 cap.confidence,
                 True,
+                None,
+                eligible,
             )
         if rules.eur_info.needs_review:
             flags.add_rule("eur_rate_rule", rules.eur_info)
@@ -1068,6 +1221,11 @@ def _asset_charge(
         legal_ref=ref,
         how_ro=how_ro,
         how_en=how_en,
+        # Checked figures need no mark: a chosen life inside a verified class and a stated
+        # commissioning date. Anything assumed keeps "de verificat".
+        needs_review=(
+            chosen is None or record.put_into_use is None or asset is None or asset.needs_review
+        ),
     )
 
 
@@ -1085,7 +1243,7 @@ class TaxStep:
     how_en: str
     amount: Decimal
     legal_ref: str
-    confidence: str = "C2"
+    confidence: str = "CONFIRMED"
 
     @property
     def label(self) -> str:
@@ -1116,6 +1274,11 @@ class TaxEstimate:
     steps: tuple[TaxStep, ...]
     flags: tuple[Flag, ...]
     deadline: date | None = None
+    cas_exempt: bool = False  # pensioner: no CAS on the business income (art. 150 alin. (1))
+    # Loss or zero-income year: no CASS at all; insurance is optional (art. 174 alin. (2)).
+    cass_not_owed: bool = False
+    # The art. 174 alin. (6) top-up was waived (salary of at least 6 wages, or a pension).
+    cass_difference_waived: bool = False
 
 
 def estimate_taxes(
@@ -1156,9 +1319,19 @@ def estimate_taxes(
 
     # ---- CAS
     cas_rate = rules.rates["cas"]
+    other = rules.contributions["other_insurance"]
     lower, upper = th["cas_lower"], th["cas_upper"]
     wage_ro = f"salariu minim {fmt_ro(wage)}"
-    if net >= upper.amount:
+    cas_exempt = bool(profile.pensioner)
+    # The rate (art. 138 lit. a)) and the choice of base (art. 148 alin. (2), (4)).
+    cas_ref = f"{cas_rate.legal_ref}; {rules.contributions['cas_base_choice'].legal_ref}"
+    if cas_exempt:
+        # Art. 150 alin. (1): pensioners owe no CAS on income from independent activities.
+        cas_base, cas_optional = ZERO, False
+        cas_ref = other.legal_ref
+        why_ro = "Ai declarat că ești pensionar: nu datorezi CAS pentru venitul din activitate"
+        why_en = "You said you are a pensioner: no CAS is owed on the business income"
+    elif net >= upper.amount:
         cas_base, cas_optional = upper.amount, False
         why_ro = (
             f"Venit net {fmt_ro(net)} ≥ {upper.wages} × {wage_ro} = {fmt_ro(upper.amount)}: "
@@ -1190,17 +1363,19 @@ def estimate_taxes(
             f"{fmt_ro(lower.amount)}: CAS is not mandatory (optional, not included)"
         )
     cas = round_lei(cas_base * cas_rate.rate)
+    choose_ro = "" if cas_optional or cas_exempt else " Poți alege o bază mai mare."
+    choose_en = "" if cas_optional or cas_exempt else " You may choose a higher base."
     steps.append(
         TaxStep(
             "cas",
             cas_rate.label_ro,
             cas_rate.label_en,
             f"{why_ro}; {fmt_percent(cas_rate.rate)} × {fmt_ro(cas_base)} = {fmt_ro(cas)}."
-            + ("" if cas_optional else " Poți alege o bază mai mare."),
+            + choose_ro,
             f"{why_en}; {fmt_percent(cas_rate.rate)} × {fmt_ro(cas_base)} = {fmt_ro(cas)}."
-            + ("" if cas_optional else " You may choose a higher base."),
+            + choose_en,
             cas,
-            cas_rate.legal_ref,
+            cas_ref,
             cas_rate.confidence,
         )
     )
@@ -1210,7 +1385,18 @@ def estimate_taxes(
     floor, ceiling = th["cass_floor"], th["cass_cap"]
     cass_base = min(positive, ceiling.amount)
     cass_on_income = round_lei(cass_base * cass_rate.rate)
-    if positive >= ceiling.amount:
+    cass_not_owed = net <= 0
+    loss_rule = rules.contributions.get("cass_loss_year")
+    if cass_not_owed:
+        base_ro = (
+            "An cu pierdere fiscală sau venit net zero: nu se datorează CASS; asigurarea de "
+            "sănătate este opțională (poți opta pentru plata ei)"
+        )
+        base_en = (
+            "A year with a fiscal loss or zero net income: no CASS is owed; health insurance "
+            "is optional (you may opt to pay it)"
+        )
+    elif positive >= ceiling.amount:
         base_ro = (
             f"Venit net {fmt_ro(net)} ≥ {ceiling.wages} × {wage_ro} = {fmt_ro(ceiling.amount)}: "
             f"baza se oprește la {fmt_ro(ceiling.amount)}"
@@ -1232,66 +1418,96 @@ def estimate_taxes(
             f"{base_en}; {fmt_percent(cass_rate.rate)} × {fmt_ro(cass_base)} = "
             f"{fmt_ro(cass_on_income)}.",
             cass_on_income,
-            cass_rate.legal_ref,
+            loss_rule.legal_ref if cass_not_owed and loss_rule else cass_rate.legal_ref,
             cass_rate.confidence,
         )
     )
     difference_rule = rules.contributions["cass_floor_difference"]
     floor_amount = round_lei(floor.amount * cass_rate.rate)
     cass_difference = ZERO
-    if positive < floor.amount:
-        would_owe = floor_amount - cass_on_income
-        if profile.has_other_insurance:
-            other = rules.contributions["other_insurance"]
-            flags.add(
-                "other_insurance",
-                f"Ai declarat că ești și salariat sau pensionar: diferența CASS de "
-                f"{fmt_ro(would_owe)} lei până la baza minimă nu a fost adăugată. Excepția este "
-                f"neconfirmată și depinde de nivelul salariului. De verificat. {other.note_ro}",
-                f"You said you are also an employee or pensioner: the CASS difference of "
-                f"{fmt_ro(would_owe)} lei up to the minimum base was not added. The exception is "
-                f"unconfirmed and depends on the salary level. To be checked. {other.note_en}",
-                other.legal_ref,
+    cass_difference_waived = False
+    employee = profile.has_other_insurance and not profile.pensioner
+    if cass_not_owed:
+        # Art. 174 alin. (2): a loss or a zero net income means no CASS, so no top-up either.
+        steps.append(
+            TaxStep(
+                "cass_difference",
+                "CASS: diferență până la baza minimă",
+                "CASS: difference up to the minimum base",
+                "Nu se datorează: an cu pierdere fiscală sau venit net egal cu zero. "
+                + (loss_rule.note_ro if loss_rule else ""),
+                "Not owed: a year with a fiscal loss or a net income of zero. "
+                + (loss_rule.note_en if loss_rule else ""),
+                ZERO,
+                loss_rule.legal_ref if loss_rule else difference_rule.legal_ref,
+                loss_rule.confidence if loss_rule else difference_rule.confidence,
             )
+        )
+    elif positive < floor.amount:
+        would_owe = floor_amount - cass_on_income
+        below_ro = f"Venit net sub {floor.wages} × {wage_ro} = {fmt_ro(floor.amount)}"
+        below_en = (
+            f"Net income below {floor.wages} × minimum wage {fmt_ro(wage)} = "
+            f"{fmt_ro(floor.amount)}"
+        )
+        step_ref = difference_rule.legal_ref
+        if profile.pensioner:
+            # Art. 174 alin. (7) lit. c): pension income waives the difference.
+            cass_difference_waived = True
+            step_ref = other.legal_ref
             how_ro = (
-                f"Venit net sub {floor.wages} × {wage_ro} = {fmt_ro(floor.amount)}, dar ai altă "
-                f"asigurare: diferența de {fmt_ro(would_owe)} nu se adaugă (de verificat)."
+                f"{below_ro}, dar ai venituri din pensii: diferența de {fmt_ro(would_owe)} nu "
+                "se datorează."
             )
             how_en = (
-                f"Net income below {floor.wages} × minimum wage {fmt_ro(wage)} = "
-                f"{fmt_ro(floor.amount)}, but you have other insurance: the difference of "
-                f"{fmt_ro(would_owe)} is not added (to be checked)."
+                f"{below_en}, but you have pension income: the difference of "
+                f"{fmt_ro(would_owe)} is not owed."
+            )
+        elif employee and profile.salary_at_least_6_min_wages:
+            # Art. 174 alin. (7) lit. a): salary income of at least 6 minimum wages.
+            cass_difference_waived = True
+            step_ref = other.legal_ref
+            how_ro = (
+                f"{below_ro}, dar ai venituri din salarii de cel puțin {fmt_ro(floor.amount)} "
+                f"lei pe an: diferența de {fmt_ro(would_owe)} nu se datorează."
+            )
+            how_en = (
+                f"{below_en}, but you have salary income of at least {fmt_ro(floor.amount)} "
+                f"lei a year: the difference of {fmt_ro(would_owe)} is not owed."
             )
         else:
             cass_difference = would_owe
             how_ro = (
-                f"Venit net sub {floor.wages} × {wage_ro} = {fmt_ro(floor.amount)}: diferență "
+                f"{below_ro}: diferență "
                 f"până la {fmt_percent(cass_rate.rate)} × {fmt_ro(floor.amount)} = "
                 f"{fmt_ro(floor_amount)}, adică {fmt_ro(floor_amount)} − "
                 f"{fmt_ro(cass_on_income)} = {fmt_ro(would_owe)}. Nu se scade din venitul "
                 "impozabil."
             )
             how_en = (
-                f"Net income below {floor.wages} × minimum wage {fmt_ro(wage)} = "
-                f"{fmt_ro(floor.amount)}: difference up to {fmt_percent(cass_rate.rate)} × "
+                f"{below_en}: difference up to {fmt_percent(cass_rate.rate)} × "
                 f"{fmt_ro(floor.amount)} = {fmt_ro(floor_amount)}, that is "
                 f"{fmt_ro(floor_amount)} − {fmt_ro(cass_on_income)} = {fmt_ro(would_owe)}. It is "
                 "not deducted from taxable income."
             )
-            if difference_rule.confidence != "C2":
+            if employee and profile.salary_at_least_6_min_wages is None:
+                flags.add(
+                    "salary_level_unknown",
+                    f"Ai spus că ești și salariat, dar nu și dacă salariul brut pe an este de "
+                    f"cel puțin {fmt_ro(floor.amount)} lei: am adăugat diferența CASS de "
+                    f"{fmt_ro(would_owe)} lei. Dacă salariul atinge acest nivel, diferența nu "
+                    "se datorează: răspunde la /profil.",
+                    f"You said you are also an employee, but not whether your gross salary is "
+                    f"at least {fmt_ro(floor.amount)} lei a year: the CASS difference of "
+                    f"{fmt_ro(would_owe)} lei was added. If your salary reaches that level the "
+                    "difference is not owed: answer in /profil.",
+                    other.legal_ref,
+                )
+            if difference_rule.needs_review:
                 flags.add(
                     "cass_difference",
                     f"Diferența CASS de {fmt_ro(would_owe)} lei: {difference_rule.note_ro}",
                     f"CASS difference of {fmt_ro(would_owe)} lei: {difference_rule.note_en}",
-                    difference_rule.legal_ref,
-                )
-            if net <= 0:
-                flags.add(
-                    "cass_loss_year",
-                    "An fără venit net (pierdere): sursele nu spun explicit dacă diferența CASS "
-                    "se datorează și în acest caz. De verificat.",
-                    "Year without net income (loss): the sources do not say explicitly whether "
-                    "the CASS difference is owed in this case too. To be checked.",
                     difference_rule.legal_ref,
                 )
         steps.append(
@@ -1302,21 +1518,11 @@ def estimate_taxes(
                 how_ro,
                 how_en,
                 cass_difference,
-                difference_rule.legal_ref,
+                step_ref,
                 difference_rule.confidence,
             )
         )
     cass = cass_on_income + cass_difference
-    if profile.has_other_insurance and "other_insurance" not in {f.code for f in flags.as_tuple()}:
-        other = rules.contributions["other_insurance"]
-        flags.add(
-            "other_insurance",
-            "Ai declarat că ești și salariat sau pensionar: CAS și CASS au fost calculate după "
-            f"regula generală. De verificat. {other.note_ro}",
-            "You said you are also an employee or pensioner: CAS and CASS were computed under "
-            f"the general rule. To be checked. {other.note_en}",
-            other.legal_ref,
-        )
 
     # ---- taxable income
     order = rules.contributions["deduction_order"]
@@ -1325,17 +1531,17 @@ def estimate_taxes(
         loss_rule = rules.raw["contributions"]["loss_carry_forward"]
         limit = round_lei(positive * Decimal(loss_rule["limit_share"]))
         losses_used = min(round_lei(carried_losses), limit)
-        flags.add_rule("carried_losses", rules.contributions["loss_carry_forward"])
+        if rules.contributions["loss_carry_forward"].needs_review:
+            flags.add_rule("carried_losses", rules.contributions["loss_carry_forward"])
         steps.append(
             TaxStep(
                 "carried_losses",
                 "Pierderi reportate folosite",
                 "Losses carried forward used",
                 f"Cel mult {fmt_percent(loss_rule['limit_share'])} × venit net {fmt_ro(positive)} "
-                f"= {fmt_ro(limit)}; pierderi disponibile {fmt_ro(carried_losses)} "
-                "(regulă neconfirmată).",
+                f"= {fmt_ro(limit)}; pierderi disponibile {fmt_ro(carried_losses)}.",
                 f"At most {fmt_percent(loss_rule['limit_share'])} × net income {fmt_ro(positive)} "
-                f"= {fmt_ro(limit)}; losses available {fmt_ro(carried_losses)} (rule unconfirmed).",
+                f"= {fmt_ro(limit)}; losses available {fmt_ro(carried_losses)}.",
                 losses_used,
                 loss_rule["legal_ref"],
                 loss_rule["confidence"],
@@ -1387,7 +1593,7 @@ def estimate_taxes(
             f"CAS {fmt_ro(cas)} + CASS {fmt_ro(cass)} + income tax {fmt_ro(income_tax)} = "
             f"{fmt_ro(total)}.",
             total,
-            "Cod fiscal art. 123, art. 151, art. 174",
+            "Cod fiscal art. 123 alin. (1); art. 148; art. 170; art. 174",
         )
     )
     flags.extend(register.flags)
@@ -1408,4 +1614,7 @@ def estimate_taxes(
         steps=tuple(steps),
         flags=flags.as_tuple(),
         deadline=rules.d212_deadline,
+        cas_exempt=cas_exempt,
+        cass_not_owed=cass_not_owed,
+        cass_difference_waived=cass_difference_waived,
     )

@@ -351,7 +351,8 @@ A second, separate Telegram bot lives in this repository beside the private trac
 Layout:
 
 - `app/pfa/` is the bookkeeping core in plain Python: reading messages and receipts, exchange rates, the tax rules as data (`app/pfa/rules/2026.json`, rendered to [docs/pfa-tax-rules.md](docs/pfa-tax-rules.md)), the registers and the exports.
-- `app/pfa/countries.py` is the registry of countries. Each country object carries its book currency, what the bare word "lei" means, its tax regimes and the functions for classifying, the registers, the tax estimate and the exports. The bot always calls through the user's own country; Romania is registered today, and with a second country registered the bot asks for the country first at sign-up.
+- `app/pfa/countries.py` is the registry of countries. Each country object carries its book currency, what the bare word "lei" means, its tax regimes and the functions for classifying, the registers, the tax estimate and the exports. The bot always calls through the user's own country. Romania and the Republic of Moldova are registered, so the bot asks for the country first at sign-up.
+- `app/pfa/md/` is the Republic of Moldova: its rules as data for 2026 and 2027 (`app/pfa/md/rules/*.json`, rendered to [docs/md-tax-rules.md](docs/md-tax-rules.md)), the five regimes (antreprenor independent, activitate independentă, patentă, întreprinzător individual, a person with no registered form declaring through CET18), a dated journal of receipts and payments in MDL, the estimate, the payment and filing dates and the exports. Amounts in other currencies are converted at the National Bank of Moldova's official rate (`app/pfa/fx.py`).
 - `app/services/pfa/` is the conversation, billing and storage; `app/api/routes/pfa_telegram.py` is the webhook.
 
 ### Setting it up
@@ -399,15 +400,15 @@ After the free trial the bot stops filing new entries and offers a monthly plan 
 
 ### Commands
 
-`/start`, `/ajutor`, `/registru [an]`, `/export [an]`, `/anuleaza`, `/sterge N`, `/plata [N] numerar|bancă`, `/nume Prenume Nume`, `/abonament`, `/datele_mele` (everything stored about the user, as a file), `/sterge_cont` (deletes the account, records and files), `/limba`.
+`/start`, `/ajutor`, `/registru [an]`, `/export [an]`, `/anuleaza`, `/sterge N`, `/plata [N] numerar|bancă`, `/nume Prenume Nume`, `/scadente` (the next payment and filing dates for the user's regime), `/regim` (choose the tax regime again), `/abonament`, `/datele_mele` (everything stored about the user, as a file), `/sterge_cont` (deletes the account, records and files), `/limba`.
 
 ### Tests
 
 ```bash
-.venv/bin/python -m pytest tests/pfa tests/pfa_platform tests/pfa_e2e tests/test_web.py -q
+.venv/bin/python -m pytest tests/pfa tests/pfa_md tests/pfa_platform tests/pfa_e2e tests/test_web.py -q
 ```
 
-`tests/pfa` covers the core, `tests/pfa_platform` the conversation with a fake Telegram and scripted core, and `tests/pfa_e2e` runs a whole conversation from `/start` to the exported registers with the real core (and the real Tesseract when it is installed). `docs/pfa-tax-rules.md` is generated; after changing rule data run `python -m app.pfa.rules.doc 2026`.
+`tests/pfa` covers the core, `tests/pfa_platform` the conversation with a fake Telegram and scripted core, and `tests/pfa_e2e` runs a whole conversation from `/start` to the exported registers with the real core (and the real Tesseract when it is installed). `tests/pfa_md` covers Moldova: each regime's arithmetic around every threshold, the National Bank of Moldova feed from a saved document, Moldovan wording in messages and receipts, and a Romanian and a Moldovan user side by side. `docs/pfa-tax-rules.md` is generated; after changing rule data run `python -m app.pfa.rules.doc 2026`. `docs/md-tax-rules.md` likewise: `python -m app.pfa.md.rules.doc > docs/md-tax-rules.md`.
 
 ### Honest limits
 
@@ -416,7 +417,8 @@ After the free trial the bot stops filing new entries and offers a monthly plan 
 - The books are built for Romanian PFAs taxed on real income (*sistem real*). Users on the income norm can file entries, but their tax is not computed by these rules.
 - The caps set in euro deduct nothing until an annual average EUR rate is supplied to the register.
 - When a message does not say how something was paid, "bank" is assumed, said in the reply and counted in `/registru` until the user confirms or corrects it.
-- Exchange rates come from the National Bank of Romania; when a rate cannot be fetched the bot asks for the amount in lei instead of guessing.
+- Exchange rates come from the National Bank of Romania for Romanian users and the National Bank of Moldova for Moldovan users; when a rate cannot be fetched the bot asks for the amount in lei instead of guessing.
+- **Moldova.** The rules were compiled from search extracts, not from the Fiscal Code itself. Where the sources gave no figure the data holds `null`, the bot computes nothing for it and says so: the health-insurance top-up for the single-tax regime, the patent fees and limits, the social contribution under *activitate independentă*, most 2027 amounts (the 2027 package was a draft when researched) and the deductibility limits for an *întreprinzător individual*, whose documented expenses are deducted at face value and flagged. Which day's exchange rate the law requires is not confirmed; the bot uses the rate of the day of the operation and marks it "de verificat". The journal is a working record, not an official form. A receipt read by the optional vision model cannot tell "RON" from "lei", so it is filed in MDL for a Moldovan user; a typed message or a Tesseract-read receipt that says "RON" or "lei românești" stays in RON and is converted. Messages in Cyrillic are not read: nothing is filed and the bot asks for Romanian or English. `/scadente` lists the dates on request; the bot does not send reminders on its own.
 
 ## TODO
 

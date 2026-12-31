@@ -407,6 +407,18 @@ def read_receipt_text(ocr_text: str, today: date) -> ReadResult:
     )
 
 
+_EXPLICIT_RON = re.compile(r"\bron\b|\blei\s+rom[aâ]ne[sșş]ti\b", re.IGNORECASE)
+
+
+def names_ron_explicitly(ocr_text: str) -> bool:
+    """True when the document's own text says RON or "lei românești" (not just "lei").
+
+    Used for users whose bare "lei" is another currency (Moldova): such a receipt stays
+    in RON and is converted, instead of being read as local lei.
+    """
+    return bool(_EXPLICIT_RON.search(ocr_text or ""))
+
+
 def buyer_code_printed(ocr_text: str) -> bool:
     """True when a buyer fiscal code is printed on the document."""
     keys = [_keys(ln) for ln in (ocr_text or "").splitlines() if ln.strip()]

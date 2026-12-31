@@ -5,7 +5,7 @@ Run ``python -m app.pfa.rules.doc`` to print it; a test keeps the committed file
 
 import sys
 
-from app.pfa.rules import Rules, available_years, load_rules
+from app.pfa.rules import Rules, Sourced, available_years, load_rules
 from app.pfa.rules_money import fmt_percent, fmt_ro
 
 DEDUCTIBILITY_RO = {
@@ -15,6 +15,7 @@ DEDUCTIBILITY_RO = {
     "depreciation": "prin amortizare",
 }
 CONFIDENCE_RO = {
+    "CONFIRMED": "CONFIRMAT (verificat pe textul oficial)",
     "C2": "C2 (două sau mai multe surse)",
     "C1": "C1 (o singură sursă)",
     "UNCONFIRMED": "NECONFIRMAT – de verificat",
@@ -24,7 +25,7 @@ CONFIDENCE_RO = {
 def _conf(item) -> str:
     text = CONFIDENCE_RO[item.confidence]
     if item.verify and item.confidence != "UNCONFIRMED":
-        text += " – de verificat (surse contradictorii sau regulă incompletă)"
+        text += " – de verificat (încadrarea sau aplicarea depinde de caz)"
     return text
 
 
@@ -58,10 +59,14 @@ def render_markdown(rules: Rules) -> str:
         "afișează nota «de verificat» lângă cifră."
     )
     add("")
-    add(
-        "Rotunjire: toate sumele se țin în lei cu două zecimale, rotunjite la ban "
-        "(jumătatea în sus)."
-    )
+    rounding = raw.get("rounding")
+    if rounding:
+        add(f"Rotunjire: {rounding['note_ro']} ({CONFIDENCE_RO[rounding['confidence']]})")
+    else:
+        add(
+            "Rotunjire: toate sumele se țin în lei cu două zecimale, rotunjite la ban "
+            "(jumătatea în sus)."
+        )
     add("")
 
     add("## 1. Cote și plafoane")
@@ -104,7 +109,13 @@ def render_markdown(rules: Rules) -> str:
         f"2. **CASS** {fmt_percent(cass.rate)} din venitul net, cu baza maximă "
         f"{fmt_ro(th['cass_cap'].amount)} lei (CASS {fmt_ro(th['cass_cap'].amount * cass.rate)} "
         f"lei). Sub {fmt_ro(th['cass_floor'].amount)} lei venit net se adaugă diferența până la "
-        f"{fmt_ro(th['cass_floor'].amount * cass.rate)} lei."
+        f"{fmt_ro(th['cass_floor'].amount * cass.rate)} lei, în afară de cazul în care ai salariu "
+        f"de cel puțin {fmt_ro(th['cass_floor'].amount)} lei pe an sau pensie. Într-un an cu "
+        "pierdere sau cu venit net zero nu se datorează CASS deloc."
+    )
+    add(
+        "   Pensionarii nu datorează CAS pentru venitul din activitate; salariații o datorează "
+        "după regula generală. Răspunsurile se dau la înscriere și se schimbă cu /profil."
     )
     add(
         f"3. **Impozit pe venit** {fmt_percent(tax.rate)} din venitul net anual impozabil = venit "
@@ -130,7 +141,17 @@ def render_markdown(rules: Rules) -> str:
             f"{_src(cap.source_url)} |"
         )
     add("")
-    add(f"Plafoanele în euro: {rules.eur_info.note_ro} ({_conf(rules.eur_info)})")
+    add(
+        f"Plafoanele în euro: {rules.eur_info.note_ro} – {_cell(rules.eur_info.legal_ref)} "
+        f"({_conf(rules.eur_info)})"
+    )
+    add("")
+    for cap in rules.caps.values():
+        if cap.valid_from is not None:
+            add(
+                f"- {cap.label_ro}: se aplică plăților făcute începând cu "
+                f"{cap.valid_from:%d.%m.%Y}; plățile dinainte nu se deduc."
+            )
     add("")
 
     add("## 4. Categorii de cheltuieli")
@@ -235,12 +256,27 @@ def render_markdown(rules: Rules) -> str:
         add(f"| {_cell(item.note_ro)} | {_cell(item.legal_ref)} | {_conf(item)} |")
     add("")
 
+    if rules.fx_info is not None:
+        add("### Plăți și încasări în valută")
+        add("")
+        add(f"{rules.fx_info.note_ro} – {_cell(rules.fx_info.legal_ref)} ({_conf(rules.fx_info)})")
+        add("")
     add("## 8. Registre")
     add("")
     journal = raw["journal"]
     add(
         f"**{journal['title_ro']} (cod {journal['code']})** – {journal['legal_ref']}. Coloane, în "
-        "ordine: " + "; ".join(journal["columns"]) + f". {journal['note_ro']}"
+        "ordine"
+        + (
+            " (numerotate "
+            + "–".join((journal["column_numbers"][0], journal["column_numbers"][-1]))
+            + ")"
+            if journal.get("column_numbers")
+            else ""
+        )
+        + ": "
+        + "; ".join(journal["columns"])
+        + f". {journal['note_ro']}"
     )
     add("")
     register = raw["fiscal_register"]
@@ -280,6 +316,19 @@ def _review_items(rules: Rules) -> list[tuple[str, object]]:
     for asset in rules.asset_classes.values():
         if asset.needs_review:
             items.append((f"Durată de amortizare: {asset.label_ro}", asset))
+    if rules.eur_rate is None:
+        items.append(
+            (
+                "Cursul mediu anual al euro (valoare)",
+                Sourced(
+                    legal_ref=rules.eur_info.legal_ref,
+                    confidence="UNCONFIRMED",
+                    note_ro="Valoarea pentru anul acesta nu este în date: plafoanele în euro nu "
+                    "se pot calcula până când este publicată și trecută în date sau în "
+                    "configurare.",
+                ),
+            )
+        )
     named = {
         "Curs euro pentru plafoane": rules.eur_info,
         "Începutul amortizării": rules.depreciation_start,
@@ -289,6 +338,18 @@ def _review_items(rules: Rules) -> list[tuple[str, object]]:
     for label, item in named.items():
         if item is not None and item.needs_review:
             items.append((label, item))
+    rounding = rules.raw.get("rounding")
+    if rounding and rounding.get("confidence") == "UNCONFIRMED":
+        items.append(
+            (
+                "Rotunjirea sumelor",
+                Sourced(
+                    legal_ref=rounding["legal_ref"],
+                    confidence="UNCONFIRMED",
+                    note_ro=rounding["note_ro"],
+                ),
+            )
+        )
     for group, label in (
         (rules.contributions, "Contribuții"),
         (rules.documents, "Documente"),

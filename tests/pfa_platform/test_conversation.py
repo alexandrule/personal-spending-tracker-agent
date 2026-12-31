@@ -14,7 +14,7 @@ def records(bot: Bot) -> list[PfaRecord]:
     return list(bot.db.scalars(select(PfaRecord).order_by(PfaRecord.seq)))
 
 
-BASIS = "\n   Temei: art. test alin. (4) [C1]"
+BASIS = "\n   Temei: art. test alin. (4)"
 ASSUMED = "\nPlată: bancă (presupus). Dacă ai plătit cash, răspunde „numerar”."
 
 
@@ -31,7 +31,8 @@ async def test_onboarding_happy_path_in_romanian(bot: Bot) -> None:
     assert [b["text"] for b in bot.telegram.last_buttons()] == ["Da", "Nu"]
     await bot.tap(ANA, "ob:vat:1")
     assert bot.telegram.last_text() == "3/3 · Ești și angajat sau pensionar?"
-    await bot.tap(ANA, "ob:insurance:1")
+    assert [b["text"] for b in bot.telegram.last_buttons()] == ["Nu", "Angajat", "Pensionar"]
+    await bot.tap(ANA, "ob:insurance:emp")
     assert bot.telegram.last_text().startswith("Gata! Trimite prima cheltuială, de exemplu:")
     # No regime note for sistem real; one line tells how to put the name on the registers.
     assert bot.telegram.last_text().split("\n\n")[1:] == [
@@ -98,7 +99,7 @@ async def test_english_reply_uses_english_number_format(bot: Bot) -> None:
     await bot.text(ANA, "laptop 4200 factura 1234", lang="en")
     assert bot.telegram.last_text() == (
         "Filed: 4,200.00 RON · equipment · fully deductible · invoice 1234 · 2026-03-14 · no. 1"
-        "\n   Basis: art. test alin. (4) [C1]"
+        "\n   Basis: art. test alin. (4)"
         '\nPayment: bank (assumed). If you paid cash, reply "cash".'
     )
 
@@ -230,7 +231,7 @@ async def test_mixed_with_a_statutory_share_is_filed_without_asking_a_percentage
     )
     assert bot.telegram.last_text() == (
         "Trecut în registru: 200,00 lei · combustibil · deductibil 50% · 14.03.2026 · nr. 1"
-        "\n   Temei: art. test alin. (7) [C2]" + ASSUMED
+        "\n   Temei: art. test alin. (7)" + ASSUMED
     )
 
 
@@ -239,7 +240,7 @@ async def test_reply_shows_the_legal_reference_and_the_review_flag(bot: Bot) -> 
     await bot.text(ANA, "toner 120 card")
     assert bot.telegram.last_text() == (
         "Trecut în registru: 120,00 lei · echipamente · deductibil integral · 14.03.2026 · nr. 1"
-        "\n   Temei: art. test alin. (4) [C1] · ⚠ de verificat"
+        "\n   Temei: art. test alin. (4) · ⚠ de verificat"
     )
 
 

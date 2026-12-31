@@ -99,21 +99,52 @@ def test_xlsx_opens_with_three_sheets_and_the_official_layout(books):
     assert rows[0][0] == "Registrul-jurnal de încasări și plăți (cod 14-1-1/b)"
     assert rows[1][0] == f"Titular: {HOLDER}"
     assert rows[2][0] == "Anul: 2026"
-    assert rows[3][0] == "Estimare, de verificat înainte de depunere."
+    assert rows[3][0] == "Nr. pagină: 1"
+    # The journal records what was paid and received: it is not an estimate.
+    assert not any(cell == export.ESTIMATE_NOTE for row in rows for cell in row)
+    # OMFP 170/2015, anexa 3: two-level heading and the column numbers 0–7.
     head = _find_row(rows, "Nr. crt.")
-    assert tuple(rows[head][:8]) == journal.columns
-    first = rows[head + 1]
+    assert rows[head][:8] == [
+        "Nr. crt.",
+        "Data operațiunii de încasare/plată",
+        "Documentul (fel, număr)",
+        "Explicații",
+        "Încasări",
+        None,
+        "Plăți",
+        None,
+    ]
+    assert rows[head + 1][4:8] == ["Numerar", "Bancă", "Numerar", "Bancă"]
+    assert rows[head + 2][:8] == ["0", "1", "2", "3", "4", "5", "6", "7"]
+    merged = {str(cells) for cells in sheet.merged_cells.ranges}
+    assert {f"E{head + 1}:F{head + 1}", f"G{head + 1}:H{head + 1}"} <= merged
+    first = rows[head + 3]
     assert first[0] == 1
     assert first[1] in (date(2026, 1, 10), datetime(2026, 1, 10))
     assert first[2:4] == ["Factură F1", "Servicii IT – Client SRL"]
     assert first[4:8] == [0, 100000, 0, 0]
-    assert rows[head + 3][2] == "Bon fiscal B1"
-    assert rows[head + 3][6] == 2000
-    total = rows[head + 5]
-    assert total[3] == "Total"
-    assert total[4:8] == [0, 100000, 2300.5, 20000]
-    assert sheet.cell(row=head + 2, column=6).number_format == "#,##0.00"
-    assert sheet.cell(row=head + 2, column=2).number_format == "DD.MM.YYYY"
+    # "Sumele înregistrate se totalizează lunar": a total row after each month.
+    by_text = {row[3]: row for row in rows if row[3]}
+    assert by_text["Total luna ianuarie"][4:8] == [0, 100000, 0, 0]
+    assert by_text["Total luna februarie"][4:8] == [0, 0, 0, 20000]
+    assert by_text["Total luna martie"][4:8] == [0, 0, 2300.5, 0]
+    assert by_text["Total an"][4:8] == [0, 100000, 2300.5, 20000]
+    assert [row[3] for row in rows[head + 3 : head + 11]] == [
+        "Servicii IT – Client SRL",
+        "Total luna ianuarie",
+        "Servicii contabilitate",
+        "Total luna februarie",
+        "Cină cu clientul",
+        "Cumpărături",
+        "Total luna martie",
+        "Total an",
+    ]
+    assert by_text["Cină cu clientul"][2] == "Bon fiscal B1"
+    assert by_text["Cină cu clientul"][6] == 2000
+    assert sheet.cell(row=head + 4, column=6).number_format == "#,##0.00"
+    assert sheet.cell(row=head + 4, column=2).number_format == "DD.MM.YYYY"
+    notes = " ".join(str(row[0]) for row in rows if row[0])
+    assert "5 ani de la 1 iulie" in notes  # retention, OMF 1447/2023
 
     # ---- fiscal register
     sheet = book["Registru evidență fiscală"]
@@ -133,13 +164,17 @@ def test_xlsx_opens_with_three_sheets_and_the_official_layout(books):
     assert by_label["Venit net anual"][2] == 78400
     assert "art. 68 alin. (5) lit. b)" in by_label["Cheltuieli de protocol"][3]
     assert "80.000,00" in by_label["Cheltuieli de protocol"][4]
-    assert by_label["Servicii de contabilitate (de verificat)"][2] == 20000
+    # Confirmed rule (Norme pct. 7 alin. (5) lit. b)): no "de verificat" mark.
+    assert by_label["Servicii de contabilitate"][2] == 20000
+    assert "pct. 7 alin. (5)" in by_label["Servicii de contabilitate"][3]
     # Non-deductible items are shown apart, not as register rows.
     info = _find_row(rows, "Informativ (nu se înscrie în registru)")
     assert info > head
     assert by_label["Alimente și cumpărături casnice"][2] == 300.5
     assert by_label["Alimente și cumpărături casnice"][0] is None
-    assert "De verificat" in [row[0] for row in rows]
+    for row in rows:
+        for cell in row:
+            assert not (isinstance(cell, str) and ("[C1]" in cell or "[C2]" in cell))
 
     # ---- tax estimate
     sheet = book["Estimare taxe"]
@@ -218,8 +253,79 @@ def test_csv_of_the_journal(books):
         "0,00",
         "0,00",
     ]
-    assert rows[-1] == ["", "", "", "Total", "0,00", "100000,00", "2300,50", "20000,00"]
-    assert len(rows) == len(journal.rows) + 2
+    assert rows[2] == ["", "", "", "Total luna ianuarie", "0,00", "100000,00", "0,00", "0,00"]
+    assert rows[-2] == ["", "", "", "Total luna martie", "0,00", "0,00", "2300,50", "0,00"]
+    assert rows[-1] == ["", "", "", "Total an", "0,00", "100000,00", "2300,50", "20000,00"]
+    # Header, the records, one total per month with records, the year total.
+    assert len(rows) == 1 + len(journal.rows) + 3 + 1
+
+
+def _flagged_books():
+    records = [
+        *RECORDS,
+        Record(
+            "5",
+            "expense",
+            date(2026, 4, 1),
+            D("700"),
+            "bank",
+            "factura",
+            "O1",
+            "Diverse pentru activitate",
+            category="alte_cheltuieli",
+        ),
+        Record(
+            "6",
+            "expense",
+            date(2026, 4, 2),
+            D("1500"),
+            "bank",
+            "factura",
+            "H1",
+            "Abonament medical",
+            category="sanatate_voluntara",
+            deductibility="limited",
+            cap_key="sanatate",
+        ),
+        Record("7", "expense", date(2026, 4, 3), D("40"), "cash", None, None, "Diverse"),
+    ]
+    journal = build_journal(records, 2026)
+    register = build_fiscal_register(records, PROFILE)
+    return journal, register, estimate_taxes(register, PROFILE)
+
+
+def test_exports_list_per_flagged_rule_the_deductible_amount_that_depends_on_it():
+    from openpyxl import load_workbook
+
+    journal, register, taxes = _flagged_books()
+    book = load_workbook(io.BytesIO(export_xlsx(journal, register, taxes, HOLDER)))
+    cells = [row[0] for row in _rows(book["Registru evidență fiscală"]) if row[0]]
+    start = cells.index("Deduceri care depind de reguli de verificat")
+    assert cells[start + 1].startswith(
+        "• Alte cheltuieli pentru activitate: 700,00 lei – Cod fiscal"
+    )
+    # The euro cap is shown as not yet computable, not silently dropped.
+    assert any("Plafoane în euro necalculabile încă" in str(cell) for cell in cells)
+    assert any("1.500,00 lei" in str(cell) for cell in cells)
+    # A journal row without a document is marked and counted in the notes.
+    journal_rows = _rows(book["Registru jurnal"])
+    assert any(row[2] == "Document nespecificat" for row in journal_rows)
+    assert any("document justificativ" in str(row[0]) for row in journal_rows if row[0])
+
+
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext not installed")
+def test_pdf_has_monthly_totals_and_the_review_list(tmp_path):
+    journal, register, taxes = _flagged_books()
+    path = tmp_path / "registre.pdf"
+    path.write_bytes(export_pdf(journal, register, taxes, HOLDER))
+    text = subprocess.run(
+        ["pdftotext", "-layout", str(path), "-"], capture_output=True, text=True, check=True
+    ).stdout
+    for wanted in ("Total luna ianuarie", "Total luna aprilie", "Total an", "Nr. pagină"):
+        assert wanted in text
+    assert "Deduceri care depind de reguli de verificat" in text
+    first_page = text.split("\f")[0]
+    assert "Estimare, de verificat" not in first_page  # the journal is not an estimate
 
 
 def test_exports_work_for_an_empty_year():

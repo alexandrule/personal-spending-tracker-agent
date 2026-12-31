@@ -429,3 +429,49 @@ def test_never_raises_on_odd_input():
             assert result.question_ro and result.question_en
         for entry in result.entries:
             assert entry.amount > 0
+
+
+# ----------------------------------------------------- findings from the scoring run
+
+
+def test_a_year_next_to_another_amount_with_currency_is_not_a_second_entry():
+    """"impozit pe clădiri 2026, 340 lei": 2026 is the year paid for, not 2.026 lei."""
+    for text, amount in (
+        ("impozit pe clădiri 2026, 340 lei chitanță", "340"),
+        ("impozit teren 2025, 120 lei, chitanta 5", "120"),
+        ("building tax 2026, 340 lei receipt", "340"),
+    ):
+        result = read_message(text, date(2026, 6, 16))
+        assert result.status == "entries"
+        assert [entry.amount for entry in result.entries] == [Decimal(amount)]
+        assert "impozit" in result.entries[0].description or "tax" in result.entries[0].description
+    # With its own currency, or with no other priced amount, the number stays an amount.
+    priced = read_message("laptop 2026 lei, toner 100 lei", date(2026, 6, 16))
+    assert [entry.amount for entry in priced.entries] == [Decimal(2026), Decimal(100)]
+    bare = read_message("hârtie 50, toner 2026", date(2026, 6, 16))
+    assert [entry.amount for entry in bare.entries] == [Decimal(50), Decimal(2026)]
+
+
+def test_the_transfer_verb_means_a_bank_payment():
+    for text, kind in (
+        ("am virat 500 lei chirie birou", "expense"),
+        ("mi-au virat 1500 lei de la Client SRL", "income"),
+        ("I wired 300 EUR for hosting", "expense"),
+    ):
+        result = read_message(text, date(2026, 6, 16))
+        assert [(entry.kind, entry.payment) for entry in result.entries] == [(kind, "bank")]
+    assert read_message("am virat 500 lei numerar", date(2026, 6, 16)).entries[0].payment == "cash"
+
+
+def test_the_commissioning_date_of_an_asset_is_not_the_payment_date():
+    today = date(2026, 6, 16)
+    stated = read_message("mobilier 7200 lei factura 10, pus în funcțiune 01.03.2026", today)
+    assert stated.entries[0].date is None  # no payment date in the message: today is used
+    both = read_message(
+        "laptop 6500 lei factura 3 din 10.02.2026 pus in functiune 15.03.2026", today
+    )
+    assert both.entries[0].date == date(2026, 2, 10)
+    english = read_message("laptop 6500 lei invoice 4, put into use 2 March 2026", today)
+    assert english.entries[0].date is None
+    plain = read_message("laptop 6500 lei factura 5 pe 12.05.2026", today)
+    assert plain.entries[0].date == date(2026, 5, 12)

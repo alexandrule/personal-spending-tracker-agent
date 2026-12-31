@@ -28,7 +28,32 @@ TEXTS: dict[str, dict[str, str]] = {
         "ro": "Ești și angajat sau pensionar?",
         "en": "Are you also an employee or a pensioner?",
     },
+    "q_employee": {
+        "ro": "Ești și angajat, cu scutirea personală folosită la angajator? "
+        "(Schimbă scutirea și prima de asigurare medicală.)",
+        "en": "Are you also an employee who uses the personal exemption at the employer? "
+        "(It changes the exemption and the medical insurance premium.)",
+    },
+    "q_pensioner": {
+        "ro": "Ești pensionar sau persoană cu dizabilități? (Schimbă contribuția socială fixă.)",
+        "en": "Are you a pensioner or a person with disabilities? "
+        "(It changes the fixed social contribution.)",
+    },
     "btn_unknown": {"ro": "Nu știu", "en": "I don't know"},
+    "btn_regime_skip": {
+        "ro": "Continui fără regim (doar evidență)",
+        "en": "Continue without a regime (record only)",
+    },
+    "note_unknown_described": {
+        "ro": "Regimul nu este setat: țin evidența încasărilor și a plăților, dar nu calculez "
+        "niciun impozit. Când îl afli, alege-l cu /regim.",
+        "en": "No regime is set: I keep the record of receipts and payments but compute no "
+        "tax. When you know it, choose it with /regim.",
+    },
+    "deadlines_unavailable": {
+        "ro": "Nu am termene pentru țara ta în datele de reguli.",
+        "en": "There are no dates for your country in the rule data.",
+    },
     "btn_yes": {"ro": "Da", "en": "Yes"},
     "btn_no": {"ro": "Nu", "en": "No"},
     "onboarding_done": {
@@ -75,10 +100,13 @@ TEXTS: dict[str, dict[str, str]] = {
         "sau trimite o poză ori un PDF cu bonul sau factura.\n\n"
         "/registru – rezumatul anului (sau /registru 2025)\n"
         "/export – registrele în Excel și PDF\n"
+        "/scadente – următoarele termene de plată și de depunere\n"
+        "/regim – schimbă regimul fiscal\n"
         "/anuleaza – șterge ultima înregistrare\n"
         "/sterge N – șterge înregistrarea nr. N\n"
         "/plata N numerar – schimbă plata (numerar sau bancă)\n"
         "/nume Prenume Nume – numele de pe registre\n"
+        "/profil – angajat sau pensionar, TVA, pierderi reportate\n"
         "/abonament – abonament și plată\n"
         "/datele_mele – toate datele tale, ca fișier\n"
         "/sterge_cont – șterge contul și toate datele\n"
@@ -88,10 +116,13 @@ TEXTS: dict[str, dict[str, str]] = {
         "send a photo or PDF of the receipt or invoice.\n\n"
         "/registru – year summary (or /registru 2025)\n"
         "/export – the registers as Excel and PDF\n"
+        "/scadente – the next payment and filing dates\n"
+        "/regim – change the tax regime\n"
         "/undo – remove the last record\n"
         "/sterge N – remove record no. N\n"
         "/plata N cash – change the payment (cash or bank)\n"
         "/nume First Last – the name on the registers\n"
+        "/profil – employee or pensioner, VAT, carried losses\n"
         "/abonament – plan and payment\n"
         "/datele_mele – all your data as a file\n"
         "/sterge_cont – delete your account and all data\n"
@@ -177,6 +208,17 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "This question is no longer active.",
     },
     "dropped": {"ro": "Am renunțat la nr. {n}.", "en": "Dropped no. {n}."},
+    "no_document_note": {
+        "ro": "Fără document justificativ nu se deduce. Când ai factura sau bonul, șterge "
+        "înregistrarea și trimite-o din nou.",
+        "en": "Nothing is deducted without a supporting document. When you have the invoice "
+        "or receipt, remove the record and send it again.",
+    },
+    "personal_not_filed": {
+        "ro": "Nu am trecut-o în registru: cheltuielile personale nu sunt operațiuni ale "
+        "activității.",
+        "en": "I did not file it: personal spending is not a business operation.",
+    },
     "removed": {
         "ro": "Am șters nr. {n}: {brief}.",
         "en": "Removed no. {n}: {brief}.",

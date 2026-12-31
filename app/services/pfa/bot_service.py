@@ -32,7 +32,7 @@ from app.repositories.pfa_record_repository import PfaRecordRepository
 from app.repositories.pfa_update_repository import PfaUpdateRepository
 from app.repositories.pfa_user_repository import PfaUserRepository
 from app.schemas.pfa_telegram import PfaWebhookResponse
-from app.services.pfa import onboarding
+from app.services.pfa import onboarding, profile
 from app.services.pfa.billing import (
     INVOICE_PAYLOAD,
     STARS_CURRENCY,
@@ -73,6 +73,10 @@ STAGE_AMOUNT = "amount"  # no exchange rate: the user types the amount in the bo
 STAGE_CONFIRM = "confirm"  # the reader was unsure
 STAGE_USE = "use"  # the classifier asks about business use
 STAGE_SHARE = "share"  # mixed use and no statutory percentage: the user states the part
+# The rules offer their own one-tap answers (``Treatment.choices``): "E pentru activitate /
+# Nu trece în registru" for personal spending, the useful life of a fixed asset, ...
+STAGE_CHOICE = "choice"
+CHOICE_DROP = "drop"  # the choice that means "do not file this record"
 # One-tap answers to the share question; any other percentage can be typed ("30%").
 SHARE_CHOICES = {"p25": Decimal("0.25"), "p50": Decimal("0.50"), "p75": Decimal("0.75")}
 # Button answers to the business-use question -> the answer the core understands.
@@ -212,6 +216,8 @@ def treatment_info(treatment: Treatment) -> dict[str, Any]:
         "label": {"ro": treatment.label_ro, "en": treatment.label_en or treatment.label_ro},
         "source": treatment.source,
         "review": bool(treatment.needs_review),
+        # The user said there is no document for it ("fără factură", "no receipt").
+        "no_document": bool(getattr(treatment, "no_document", False)),
     }
 
 
@@ -463,10 +469,16 @@ class PfaBotService:
             return self._set_name(user, argument)
         if command in ("/plata", "/payment"):
             return self._payment_command(user, argument)
+        if command in ("/profil", "/profile"):
+            return self._profile_command(user, argument)
         if command == "/registru":
             return self._summary(user, argument)
         if command == "/export":
             return self._export(user, argument)
+        if command in ("/scadente", "/deadlines"):
+            return self._deadlines(user)
+        if command in ("/regim", "/regime"):
+            return self._change_regime(user)
         if command in ("/anuleaza", "/undo"):
             record = self.records.last_live(user.id)
             if record is None:
@@ -544,6 +556,77 @@ class PfaBotService:
             )
         )
         return "export"
+
+    def _deadlines(self, user: PfaUser) -> str:
+        """/scadente: the next payment and filing dates, by the user's country and regime."""
+        country = self._country(user)
+        if country.deadlines_text is None:
+            self._say(user, t(user.language, "deadlines_unavailable"))
+            return "deadlines_unavailable"
+        today = self._today()
+        everything = [to_core_record(r) for r in self.records.list_active(user.id)]
+        profile = self._profile(user, today.year)
+        self._say(user, country.deadlines_text(everything, profile, today, user.language))
+        return "deadlines"
+
+    def _change_regime(self, user: PfaUser) -> str:
+        """/regim: ask the regime question again (and the questions that depend on it)."""
+        country = self._country(user)
+        if user.onboarding_state != onboarding.STATE_DONE:
+            return self._start(user)
+        if onboarding.STATE_REGIME not in country.onboarding:
+            self._say(user, t(user.language, "unknown_command"))
+            return "unknown_command"
+        user.onboarding_state = onboarding.STATE_REGIME
+        self._say(user, *onboarding.question(user, self.core))
+        return "onboarding"
+
+    def _profile_command(self, user: PfaUser, argument: str) -> str:
+        """/profil: the tax facts given at sign-up, with buttons to change them;
+        "/profil pierderi 1234,50" sets the fiscal losses carried from earlier years."""
+        lang = user.language
+        if user.onboarding_state != onboarding.STATE_DONE:
+            return self._start(user)
+        country = self._country(user)
+        if argument:
+            losses = profile.parse_losses(argument)
+            if losses is None:
+                self._say(user, profile.losses_usage(lang))
+                return "profile_usage"
+            user.carried_losses = losses
+        floor = self.core.salary_floor(user.country, self._today().year)
+        text, markup = profile.profile_view(
+            user,
+            lang,
+            floor,
+            self._book_money(user, user.carried_losses or Decimal(0)),
+            asks_vat=onboarding.STATE_VAT in country.onboarding,
+        )
+        if argument:
+            text = f"{profile.saved_text(lang)}\n\n{text}"
+        self._say(user, text, markup)
+        return "profile_saved" if argument else "profile"
+
+    def _profile_callback(self, user: PfaUser, key: str, value: str, notice: list[str]) -> str:
+        """A tap on a /profil button."""
+        lang = user.language
+        outcome = profile.apply_callback(user, key, value)
+        if outcome is None or user.onboarding_state != onboarding.STATE_DONE:
+            notice.append(t(lang, "question_stale"))
+            return "stale"
+        floor = self.core.salary_floor(user.country, self._today().year)
+        if outcome == "ask_salary" and floor is not None:
+            self._say(user, *profile.salary_question(lang, floor, "pf:sal"))
+            return "profile_question"
+        text, markup = profile.profile_view(
+            user,
+            lang,
+            floor,
+            self._book_money(user, user.carried_losses or Decimal(0)),
+            asks_vat=onboarding.STATE_VAT in self._country(user).onboarding,
+        )
+        self._say(user, f"{profile.saved_text(lang)}\n\n{text}", markup)
+        return "profile_saved"
 
     def _set_name(self, user: PfaUser, argument: str) -> str:
         """/nume Prenume Nume: the holder's name printed on the registers."""
@@ -737,6 +820,11 @@ class PfaBotService:
         lang = user.language
         parts = data.split(":")
         if parts[0] == "ob" and len(parts) == 3:
+            described = onboarding.regime_help(user, self.core, parts[1], parts[2])
+            if described is not None:
+                # "Nu știu": describe the regimes and ask again; nothing is stored yet.
+                self._say(user, *described)
+                return "onboarding_help"
             if not onboarding.apply_answer(user, self.core, parts[1], parts[2]):
                 notice.append(t(lang, "question_stale"))
                 return "stale"
@@ -746,6 +834,8 @@ class PfaBotService:
                 return "onboarding"
             self._say(user, onboarding.done_text(user, self.core, self.config.trial_days))
             return "onboarding_done"
+        if parts[0] == "pf" and len(parts) == 3:
+            return self._profile_callback(user, parts[1], parts[2], notice)
         if parts[0] == "del" and len(parts) == 2:
             if parts[1] != "yes":
                 self._say(user, t(lang, "delete_cancelled"))
@@ -785,45 +875,100 @@ class PfaBotService:
             return self._use_answered(user, record, USE_ANSWERS[answer])
         if stage == STAGE_SHARE and answer in SHARE_CHOICES:
             return self._share_given(user, record, SHARE_CHOICES[answer])
+        if stage == STAGE_CHOICE:
+            offered = [choice[0] for choice in (record.pending or {}).get("choices", [])]
+            if answer[:1] == "c" and answer[1:].isdigit() and int(answer[1:]) < len(offered):
+                return self._choice_made(user, record, offered[int(answer[1:])])
         notice.append(t(lang, "question_stale"))
         return "stale"
 
-    def _use_answered(self, user: PfaUser, record: PfaRecord, answer: str) -> str:
-        """Business, mixed or personal: the country's rules decide what that means."""
+    def _treat(self, user: PfaUser, record: PfaRecord, state: dict) -> Treatment:
+        """Classify the record again and replay the answers given so far, in order."""
         country = self._country(user)
-        profile = self._profile(user, record.date.year)
-        treatment = country.classify(to_core_entry(record), profile)
-        result = country.apply_answer(treatment, answer, profile=profile)
+        tax_profile = self._profile(user, record.date.year)
+        treatment = country.classify(to_core_entry(record), tax_profile)
+        for answer, share in state.get("answers", []):
+            part = Decimal(share) if share is not None else None
+            treatment = country.apply_answer(treatment, answer, part, profile=tax_profile)
+        return treatment
+
+    def _answered(self, user: PfaUser, record: PfaRecord, answer: str, share: Decimal | None) -> str:
+        """Store one answer, apply the rules again and ask what they still need, if anything."""
         state = dict(record.pending or {})
+        answers = [list(item) for item in state.get("answers", [])]
+        if share is not None and answers and answers[-1] == ["mixed", None]:
+            answers.pop()  # the percentage completes the "mixed" answer given before
+        answers.append([answer, None if share is None else str(share)])
+        state["answers"] = answers
+        result = self._treat(user, record, state)
+        if getattr(result, "personal_use", False) and not result.question_ro:
+            # Personal spending is not an operation of the business: it is not filed.
+            seq = record.seq
+            self._drop_record(user, record)
+            self._say(user, t(user.language, "personal_not_filed", n=seq))
+            return "personal_not_filed"
         self._apply_treatment(record, result, state)
-        if result.needs_share:
-            # No statutory percentage: nothing is deducted until the user states the part.
-            questions = dict(state.get("questions") or {})
-            questions[STAGE_SHARE] = {"ro": result.question_ro, "en": result.question_en}
-            state["questions"] = questions
-            state["stages"] = [STAGE_SHARE, *state.get("stages", [])[1:]]
+        follow_up = self._question_stage(result, state)
+        if follow_up is not None:
+            state["stages"] = [follow_up, *state.get("stages", [])[1:]]
             record.pending = state
             self._ask(user, record)
             return "question"
         record.pending = state
         return self._advance(user, record)
 
+    @staticmethod
+    def _question_stage(treatment: Treatment, state: dict) -> str | None:
+        """The stage that asks the question a treatment still carries; None when it has none."""
+        if not (treatment.question_ro or treatment.question_en):
+            return None
+        choices = getattr(treatment, "choices", ())
+        if choices:
+            stage = STAGE_CHOICE
+            state["choices"] = [list(choice) for choice in choices]
+        elif treatment.needs_share:
+            # No statutory percentage: nothing is deducted until the user states the part.
+            stage = STAGE_SHARE
+        else:
+            stage = STAGE_USE
+        questions = dict(state.get("questions") or {})
+        questions[stage] = {"ro": treatment.question_ro, "en": treatment.question_en}
+        state["questions"] = questions
+        return stage
+
+    def _use_answered(self, user: PfaUser, record: PfaRecord, answer: str) -> str:
+        """Business, mixed or personal: the country's rules decide what that means."""
+        return self._answered(user, record, answer, None)
+
     def _share_given(self, user: PfaUser, record: PfaRecord, share: Decimal) -> str:
         """The business part of a mixed-use expense, tapped (25/50/75%) or typed ("30%")."""
-        country = self._country(user)
-        profile = self._profile(user, record.date.year)
-        treatment = country.classify(to_core_entry(record), profile)
-        result = country.apply_answer(treatment, "mixed", share, profile=profile)
-        state = dict(record.pending or {})
-        self._apply_treatment(record, result, state)
-        record.pending = state
-        return self._advance(user, record)
+        return self._answered(user, record, "mixed", share)
+
+    def _choice_made(self, user: PfaUser, record: PfaRecord, answer: str) -> str:
+        """One of the answers the rules offered (``Treatment.choices``)."""
+        if answer == CHOICE_DROP:
+            seq = record.seq
+            self._drop_record(user, record)
+            self._say(user, t(user.language, "personal_not_filed", n=seq))
+            return "personal_not_filed"
+        return self._answered(user, record, answer, None)
 
     def _apply_treatment(self, record: PfaRecord, treatment: Treatment, state: dict) -> None:
         record.category = treatment.category[:64]
         record.deductibility = treatment.deductibility
         record.share = treatment.share
         record.cap_key = treatment.cap_key
+        # Fixed assets: the life and commissioning date stated in the message or chosen.
+        life = getattr(treatment, "useful_life_years", None)
+        if life:
+            record.useful_life_years = life
+        in_use = getattr(treatment, "put_into_use", None)
+        if in_use:
+            record.put_into_use = in_use
+        if getattr(treatment, "no_document", False):
+            # "n-am factură": the word names the missing document, not one that exists.
+            record.doc_type = "other"
+            record.doc_number = ""
         state["info"] = treatment_info(treatment)
 
     # ------------------------------------------------------------------ entries
@@ -860,7 +1005,12 @@ class PfaBotService:
             text, self._today(), country.book_currency, country.lei_means
         )
         if result.status == "not_an_entry" or not result.entries:
-            self._say(user, t(user.language, "not_understood"))
+            # A reader that found nothing to file may still say why (for example a
+            # message in an alphabet it does not read): pass that on instead of the
+            # generic reply.
+            why = result.question_en if user.language == "en" else result.question_ro
+            unread = result.status == "unsure" and not result.entries and why
+            self._say(user, why if unread else t(user.language, "not_understood"))
             return "not_an_entry"
         return await self._file(user, result, raw_text=text, source="text", document_id=None)
 
@@ -969,7 +1119,11 @@ class PfaBotService:
             amount = _money(entry.amount)
         else:
             original_amount, original_currency = _money(entry.amount), currency[:3]
-            rate = await self.core.rate(currency, entry_date, country.fx_base)
+            # The country says which day's official rate applies (Romania: the last banking
+            # day before the operation, OMFP 170/2015 pct. 18); otherwise the entry date.
+            fx_day = getattr(country, "fx_day", None)
+            rate_date = fx_day(entry_date) if fx_day is not None else entry_date
+            rate = await self.core.rate(currency, rate_date, country.fx_base)
             if rate is None or rate <= 0:
                 # No rate: never guess one. Ask for the amount in the book currency.
                 stages.append(STAGE_AMOUNT)
@@ -1024,12 +1178,10 @@ class PfaBotService:
             to_core_entry(record), self._profile(user, record.date.year)
         )
         self._apply_treatment(record, treatment, state)
-        if treatment.question_ro or treatment.question_en:
-            stages.append(STAGE_USE)
-            state.setdefault("questions", {})[STAGE_USE] = {
-                "ro": treatment.question_ro,
-                "en": treatment.question_en,
-            }
+        state.pop("answers", None)
+        stage = self._question_stage(treatment, state)
+        if stage is not None:
+            stages.append(stage)
 
     def _amount_given(self, user: PfaUser, record: PfaRecord, amount: Decimal) -> str:
         state = dict(record.pending or {})
@@ -1092,6 +1244,20 @@ class PfaBotService:
                 [button("btn_use_full", "full")],
                 [button("btn_use_mixed", "mixed"), button("btn_use_personal", "personal")],
             ]
+        elif stage == STAGE_CHOICE:
+            text = asked.get(lang) or asked.get("ro") or t(lang, "ask_use_default")
+            offered = state.get("choices") or []
+            rows = [
+                [
+                    {
+                        "text": choice[2] if lang == "en" else choice[1],
+                        "callback_data": f"rc:{seq}:c{index}",
+                    }
+                ]
+                for index, choice in enumerate(offered)
+            ]
+            if not any(choice[0] == CHOICE_DROP for choice in offered):
+                rows.append(cancel)
         else:
             text = asked.get(lang) or asked.get("ro") or t(lang, "ask_share")
             text = f"{text}\n{t(lang, 'ask_share_hint')}"
@@ -1141,7 +1307,16 @@ class PfaBotService:
         basis = [t(lang, "legal_ref", source=info["source"])] if info.get("source") else []
         if info.get("review"):
             basis.append(t(lang, "review_flag"))
-        return f"{line}\n   {' · '.join(basis)}" if basis else line
+        text = f"{line}\n   {' · '.join(basis)}" if basis else line
+        if info.get("no_document"):
+            text += f"\n   {t(lang, 'no_document_note')}"
+        if record.original_amount is not None and record.fx_rate is not None:
+            # The country's conversion rule and its reference (empty for most countries).
+            country = self._country(user)
+            fx_note = country.fx_note_en if lang == "en" else country.fx_note_ro
+            if fx_note:
+                text += f"\n   {fx_note}"
+        return text
 
     @staticmethod
     def _payment_note(lang: str, saved: list[PfaRecord]) -> str:

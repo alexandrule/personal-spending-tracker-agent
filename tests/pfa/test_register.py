@@ -9,7 +9,9 @@ from app.pfa.register import (
     build_fiscal_register,
     build_journal,
     depreciation_for_year,
+    fx_day,
 )
+from app.pfa.rules import load_rules
 from app.pfa.types import Profile, Record
 
 D = Decimal
@@ -66,11 +68,12 @@ def test_journal_columns_order_numbering_and_totals():
         income("old", "999", date(2025, 12, 31)),
     ]
     journal = build_journal(records, 2026)
+    # OMFP 170/2015, anexa 3, Registrul-jurnal de încasări și plăți (cod 14-1-1/b).
     assert journal.columns == (
         "Nr. crt.",
-        "Data",
+        "Data operațiunii de încasare/plată",
         "Documentul (fel, număr)",
-        "Felul operațiunii (explicații)",
+        "Explicații",
         "Încasări – Numerar",
         "Încasări – Bancă",
         "Plăți – Numerar",
@@ -100,6 +103,25 @@ def test_journal_columns_order_numbering_and_totals():
     assert journal.totals.receipts == D("5300")
     assert [m.month for m in journal.monthly_totals] == [1, 2, 3]
     assert journal.monthly_totals[2].totals.payments_cash == D("250.50")
+    assert journal.column_numbers == ("0", "1", "2", "3", "4", "5", "6", "7")
+    assert journal.page_label == "Nr. pagină"
+    months = journal.rows_by_month()
+    assert [month for month, _, _ in months] == [1, 2, 3]
+    assert [row.record_id for row in months[2][1]] == ["b", "c"]
+    assert months[2][2].receipts_cash == D("300")
+    assert journal.month_totals(3).payments_cash == D("250.50")
+
+
+def test_journal_row_without_a_document_says_so():
+    """OMFP 170/2015: each operation is recorded on the basis of a supporting document; a
+    record with none is marked, not printed with a made-up label."""
+    records = [
+        Record("x", "expense", date(2026, 4, 1), D("50"), "cash", None, None, "papetărie"),
+        Record("y", "expense", date(2026, 4, 2), D("60"), "cash", "other", None, "diverse"),
+    ]
+    journal = build_journal(records, 2026)
+    assert [row.document for row in journal.rows] == ["Document nespecificat"] * 2
+    assert journal.missing_documents == 2
 
 
 def test_journal_notes_the_foreign_currency_amount_and_keeps_gross_amounts():
@@ -239,11 +261,16 @@ def test_protocol_base_cannot_be_negative():
     [
         ("sanatate_voluntara", "sanatate", "2000"),  # 400 euro × 5
         ("pensie_facultativa", "pensie_facultativa", "2000"),  # 400 euro × 5
+        ("pensie_ocupationala", "pensie_ocupationala", "2000"),  # 400 euro × 5
+        ("pepp", "pepp", "2000"),  # 400 euro × 5, payments from 1 March 2026
+        ("etf", "etf", "2000"),  # 400 euro × 5
         ("abonament_sportiv", "abonament_sportiv", "500"),  # 100 euro × 5
         ("cotizatii_profesionale", "cotizatii_profesionale", "20000"),  # 4,000 euro × 5
     ],
 )
 def test_euro_caps_edges(category, cap_key, limit):
+    """Cod fiscal art. 68 alin. (5) lit. g), g¹), g²), h), l), s), t); the euro amounts are
+    converted at the annual average BNR rate (Norme, Titlul IV, pct. 7 alin. (6))."""
     limit_d = D(limit)
     for spent in (limit_d - D("0.01"), limit_d, limit_d + D("0.01")):
         register = build_fiscal_register(
@@ -255,21 +282,50 @@ def test_euro_caps_edges(category, cap_key, limit):
         assert cap.cap == limit_d
         assert cap.deductible == min(spent, limit_d)
         assert cap.excess == max(spent - limit_d, D("0"))
+        assert cap.pending == D("0")
         assert register.net_income == D("100000") - min(spent, limit_d)
-        # The conversion rule (annual average BNR rate) is unconfirmed: always flagged.
-        assert "eur_rate_rule" in [flag.code for flag in register.flags]
+        assert not register.flags  # the conversion rule is confirmed: nothing to check
 
 
-def test_euro_cap_without_a_rate_deducts_nothing_and_says_so():
+def test_euro_cap_without_a_rate_is_shown_as_not_yet_computable():
+    """The annual average rate for 2026 is not published: the cap cannot be computed. The
+    amount is neither deducted nor counted as non-deductible: it waits, and says so."""
     register = build_fiscal_register(
         [income("1", "100000"), capped("2", "1500", "sanatate_voluntara", "sanatate")], PROFILE
     )
     cap = register.cap("sanatate")
-    assert (cap.cap, cap.deductible, cap.excess) == (None, D("0"), D("1500"))
+    assert (cap.cap, cap.deductible, cap.excess, cap.pending) == (
+        None,
+        D("0"),
+        D("0"),
+        D("1500"),
+    )
     assert cap.needs_review
+    assert "nu se poate calcula" in cap.how_ro and "cannot be computed" in cap.how_en
+    assert register.pending_caps == D("1500")
+    assert register.non_deductible == D("0")
+    assert register.line("pending:sanatate").amount == D("1500")
     flag = next(flag for flag in register.flags if flag.code == "eur_rate_missing")
-    assert "De verificat" in flag.text_ro and "checked" in flag.text_en
+    assert "nu se pot calcula" in flag.text_ro and "cannot be computed" in flag.text_en
+    assert "pct. 7 alin. (6)" in flag.legal_ref
     assert register.net_income == D("100000")
+
+
+def test_the_owner_can_supply_the_annual_average_rate_by_configuration(monkeypatch):
+    records = [income("1", "100000"), capped("2", "2500", "sanatate_voluntara", "sanatate")]
+    monkeypatch.setenv("PFA_EUR_AVERAGE_RATE_2026", "5,0")
+    assert load_rules(2026).annual_eur_rate() == D("5.0")
+    cap = build_fiscal_register(records, PROFILE).cap("sanatate")
+    assert (cap.cap, cap.deductible, cap.excess, cap.pending) == (
+        D("2000"),
+        D("2000"),
+        D("500"),
+        D("0"),
+    )
+    # A value that is not a positive number is ignored, never used as zero.
+    monkeypatch.setenv("PFA_EUR_AVERAGE_RATE_2026", "abc")
+    assert load_rules(2026).annual_eur_rate() is None
+    assert build_fiscal_register(records, PROFILE).cap("sanatate").pending == D("2500")
 
 
 @pytest.mark.parametrize(
@@ -304,21 +360,67 @@ def test_social_expenses_are_capped_at_5_percent_of_salaries():
     assert register.net_income == D("89500")
 
 
-def test_pepp_and_sponsorship_are_not_deducted_and_are_flagged():
+def test_pepp_is_capped_from_1_march_2026_and_sponsorship_is_not_deducted():
+    """Cod fiscal art. 68 alin. (5) lit. g²) (PEPP, 400 euro, payments from 1 March 2026:
+    OUG 8/2026 art. 10 alin. (10)); art. 68 alin. (7) lit. k³) (sponsorship, mecenat)."""
     register = build_fiscal_register(
         [
             income("1", "100000"),
-            capped("2", "1000", "pepp", "pepp"),
+            capped("2", "1000", "pepp", "pepp", day=date(2026, 2, 28)),
+            capped("5", "2500", "pepp", "pepp", day=date(2026, 3, 1)),
             capped("3", "2000", "sponsorizare", "sponsorizare"),
             capped("4", "50", "ceva", "plafon_inexistent"),
         ],
         PROFILE,
+        eur_rate=D("5"),
     )
-    assert register.total_deductible == D("0")
-    assert register.non_deductible == D("3050")
+    pepp = register.cap("pepp")
+    assert (pepp.eligible, pepp.cap, pepp.deductible, pepp.excess) == (
+        D("2500"),
+        D("2000"),
+        D("2000"),
+        D("500"),
+    )
+    assert "g²" in pepp.legal_ref
+    sponsorship = register.cap("sponsorizare")
+    assert (sponsorship.deductible, sponsorship.excess) == (D("0"), D("2000"))
+    assert "art. 68 alin. (7) lit. k³)" in sponsorship.legal_ref
+    assert not sponsorship.needs_review
+    assert register.total_deductible == D("2000")
+    assert register.non_deductible == D("1000") + D("500") + D("2000") + D("50")
     codes = [flag.code for flag in register.flags]
-    assert "cap:pepp" in codes and "cap:sponsorizare" in codes
-    assert "cap_unknown:plafon_inexistent" in codes
+    assert codes == ["cap_unknown:plafon_inexistent", "cap_too_early:pepp"]
+
+
+def test_private_scholarships_are_deductible_within_5_percent_of_the_base():
+    """Cod fiscal art. 68 alin. (5) lit. a): private scholarships within 5% of the base of
+    alin. (6): total income − deductible expenses other than scholarships and protocol."""
+    register = build_fiscal_register(
+        [
+            income("1", "100000"),
+            expense("2", "10000", "contabilitate"),
+            capped("3", "6000", "burse_private", "burse_private"),
+            capped("4", "3000", "protocol", "protocol"),
+        ],
+        PROFILE,
+    )
+    grants = register.cap("burse_private")
+    # Base = 100,000 − 10,000 = 90,000 (neither the scholarships nor the protocol reduce it).
+    assert (grants.base, grants.cap, grants.deductible, grants.excess) == (
+        D("90000"),
+        D("4500"),
+        D("4500"),
+        D("1500"),
+    )
+    assert "art. 68 alin. (5) lit. a)" in grants.legal_ref
+    protocol = register.cap("protocol")
+    assert (protocol.base, protocol.cap, protocol.deductible) == (
+        D("90000"),
+        D("1800"),
+        D("1800"),
+    )
+    assert "alin. (6)" in protocol.legal_ref
+    assert register.net_income == D("100000") - D("10000") - D("4500") - D("1800")
 
 
 def test_fuel_half_and_personal_spending():
@@ -523,20 +625,90 @@ def test_vat_payer_with_unknown_vat_is_flagged():
     assert "2 înregistrări" in flag.text_ro
 
 
-def test_unconfirmed_categories_are_listed_for_review():
+def test_flagged_rules_are_listed_with_the_deductible_amount_that_depends_on_them():
     register = build_fiscal_register(
         [
             income("1", "10000"),
             expense("2", "100", "contabilitate"),
             expense("3", "100", "software"),
+            expense("4", "700", "alte_cheltuieli"),
+            expense("6", "300", "alte_cheltuieli", day=date(2026, 5, 1)),
         ],
         PROFILE,
     )
-    flag = next(flag for flag in register.flags if flag.code == "unconfirmed_categories")
-    assert "Servicii de contabilitate" in flag.text_ro
-    assert "Software" not in flag.text_ro  # confirmed by two sources
-    assert register.line("full:contabilitate").needs_review
+    # Confirmed categories (art. 68 alin. (4); Norme pct. 7 alin. (5)) are not listed.
+    assert not register.line("full:contabilitate").needs_review
     assert not register.line("full:software").needs_review
+    assert [(item.key, item.amount) for item in register.review_amounts] == [
+        ("full:alte_cheltuieli", D("1000"))
+    ]
+    item = register.review_amounts[0]
+    assert item.label_ro == "Alte cheltuieli pentru activitate"
+    assert "art. 68 alin. (4)" in item.legal_ref and item.why_ro and item.why_en
+    flag = next(flag for flag in register.flags if flag.code == "unconfirmed_categories")
+    assert "Alte cheltuieli pentru activitate" in flag.text_ro
+    assert "Servicii de contabilitate" not in flag.text_ro
+
+
+def test_review_amounts_include_assets_with_an_assumed_life():
+    register = build_fiscal_register(
+        [
+            income("1", "100000"),
+            expense("5", "6500", "echipamente_it", deductibility="depreciation"),
+            expense(
+                "6",
+                "7200",
+                "echipamente_it",
+                deductibility="depreciation",
+                useful_life_years=3,
+                put_into_use=date(2026, 3, 20),
+            ),
+        ],
+        PROFILE,
+    )
+    keys = {item.key: item for item in register.review_amounts}
+    assert keys["asset:5"].amount > 0 and "presupusă" in keys["asset:5"].why_ro
+    codes = [flag.code for flag in register.flags]
+    assert "asset_life_default" in codes and "depreciation_start" in codes
+    # With a stated life and commissioning date only the unverified catalogue remains.
+    stated = build_fiscal_register(
+        [
+            income("1", "100000"),
+            expense(
+                "6",
+                "7200",
+                "echipamente_it",
+                deductibility="depreciation",
+                useful_life_years=3,
+                put_into_use=date(2026, 3, 20),
+            ),
+        ],
+        PROFILE,
+    )
+    codes = [flag.code for flag in stated.flags]
+    assert "asset_life_default" not in codes and "depreciation_start" not in codes
+    # 7,200 / 36 months = 200 a month, from April (the month after commissioning): 9 months.
+    assert stated.depreciation == D("1800")
+
+
+def test_foreign_currency_uses_the_rate_of_the_day_before_the_operation():
+    """OMFP 170/2015 cap. II pct. 18: the BNR rate of the last banking day before the
+    operation (the rate lookup returns the rate published on or before the day it is given)."""
+    assert fx_day(date(2026, 3, 9)) == date(2026, 3, 8)
+    assert fx_day(date(2026, 1, 1)) == date(2025, 12, 31)
+    rules = load_rules(2026)
+    assert rules.fx_rate_day == "previous_banking_day"
+    assert "pct. 18" in rules.fx_info.legal_ref and rules.fx_info.confirmed
+
+
+def test_registers_are_kept_5_years_from_1_july_of_the_following_year():
+    """OMFP 170/2015 cap. IV pct. 1¹ (added by OMF 1447/2023 art. II)."""
+    rules = load_rules(2026)
+    assert rules.retention_years == 5
+    assert rules.retention_until() == date(2032, 7, 1)
+    assert rules.retention_until(2024) == date(2030, 7, 1)
+    assert "1447/2023" in rules.retention.legal_ref and rules.retention.confirmed
+    assert "5 ani" in build_journal([], 2026).note_ro
 
 
 def test_rounding_to_bani_half_up():
