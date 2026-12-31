@@ -115,7 +115,7 @@ async def test_two_countries_ask_the_country_first_then_that_countrys_questions(
     core, _ = two_countries()
     bot = Bot(db_session, tmp_path / "pfa", core=core)
     await bot.text(ANA, "/start")
-    assert "1/4 · În ce țară îți desfășori activitatea?" in bot.telegram.last_text()
+    assert "1 · În ce țară îți desfășori activitatea?" in bot.telegram.last_text()
     assert [b["text"] for b in bot.telegram.last_buttons()] == ["România", "Zedlanda"]
     # Nothing can be filed before the country is known.
     await bot.text(ANA, "hartie 45 lei")

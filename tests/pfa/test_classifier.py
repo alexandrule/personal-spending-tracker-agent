@@ -7,8 +7,10 @@ from decimal import Decimal
 import pytest
 
 from app.pfa.classifier import (
+    CATEGORY_PREFIX,
     DROP,
     LIFE_PREFIX,
+    PAID_FROM_BUSINESS,
     ClassifiedTreatment,
     apply_answer,
     classify,
@@ -57,9 +59,14 @@ def test_clearly_personal_spending_is_not_filed_silently(text):
     assert result.share == 0
     assert result.personal_use
     assert "personală" in result.question_ro and "personal" in result.question_en
-    assert [choice[0] for choice in result.choices] == ["business", DROP]
-    assert result.choices[0][1] == "E pentru activitate"
-    assert result.choices[1][1] == "Nu trece în registru"
+    # Three answers: for the activity / personal but paid from the PFA's money (filed in
+    # the journal, OMFP 170/2015 cap. V) / personal and paid privately (not filed).
+    assert [choice[0] for choice in result.choices] == ["business", PAID_FROM_BUSINESS, DROP]
+    assert [choice[1] for choice in result.choices] == [
+        "E pentru activitate",
+        "Personală, plătită din banii PFA",
+        "Personală, plătită din bani personali",
+    ]
     assert "art. 68 alin. (7) lit. a)" in result.source
     assert "CUI" not in result.explanation_ro  # nothing to deduct, no document advice
 
@@ -226,7 +233,8 @@ def test_unknown_expense_is_asked_not_guessed():
     assert "art. 68 alin. (4)" in business.source
     personal = apply_answer(result, "personal")
     assert personal.deductibility == "none" and personal.personal_use
-    assert personal.question_ro is None  # the bot does not file it
+    # Whose money paid for it decides whether it is filed at all: one more tap.
+    assert [choice[0] for choice in personal.choices] == [PAID_FROM_BUSINESS, DROP]
 
 
 def test_fines_stay_non_deductible_whatever_the_answer():
@@ -314,7 +322,7 @@ def test_words_in_the_text_can_answer_the_question():
     assert plain.question_ro and plain.share == 0
     private = classify(expense("uber personal"), PROFILE)
     assert private.deductibility == "none" and private.personal_use
-    assert [choice[0] for choice in private.choices] == ["business", DROP]
+    assert [choice[0] for choice in private.choices] == ["business", PAID_FROM_BUSINESS, DROP]
     # A client trip does not prove the car is used only for the business.
     fuel = classify(expense("benzină drum la client"), PROFILE)
     assert fuel.share == Decimal("0.5") and fuel.question_ro
@@ -599,3 +607,226 @@ def test_parse_share():
     assert parse_share("cam 12,5 %") == Decimal("0.125")
     assert parse_share("150%") is None
     assert parse_share("nu știu") is None
+
+
+# ------------------------------------------------- round 2 of the scoring findings
+
+VAT_PAYER_2026 = Profile(tax_year=2026, vat_payer=True)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "cotizație obligatorie CECCAR",
+        "cotizație CECCAR",
+        "cotizație anuală barou",
+        "taxă de membru Camera Consultanților Fiscali",
+        "cotizație obligatorie prin lege la organismul profesional",
+        "membership dues, mandatory by law",
+    ],
+)
+def test_mandatory_professional_contribution_has_its_own_limit(text):
+    """Cod fiscal art. 68 alin. (5) lit. q): mandatory contributions owed by law to the
+    professional body, within 5% of gross income; not lit. p) (4,000 euro, associations).
+    The body's name or "obligatorie" wins over the longer general word "cotizație"."""
+    result = classify(expense(text), PROFILE)
+    assert (result.category, result.cap_key) == (
+        "contributie_profesionala",
+        "contributie_profesionala",
+    )
+    assert result.question_ro is None
+    assert "art. 68 alin. (5) lit. q)" in result.source
+
+
+def test_voluntary_association_dues_keep_the_4000_euro_cap():
+    """Cod fiscal art. 68 alin. (5) lit. p)."""
+    for text in ("cotizație asociația programatorilor", "membership fee, voluntary association"):
+        result = classify(expense(text), PROFILE)
+        assert result.cap_key == "cotizatii_profesionale" and result.question_ro is None
+        assert "art. 68 alin. (5) lit. p)" in result.source
+
+
+def test_dues_that_say_neither_are_asked_not_guessed():
+    asked = classify(expense("cotizație anuală"), PROFILE)
+    assert asked.question_ro and "5%" in asked.question_ro and "4.000 euro" in asked.question_ro
+    assert [choice[0] for choice in asked.choices] == [
+        f"{CATEGORY_PREFIX}contributie_profesionala",
+        f"{CATEGORY_PREFIX}cotizatii_profesionale",
+    ]
+    mandatory = apply_answer(asked, asked.choices[0][0], profile=PROFILE)
+    assert mandatory.cap_key == "contributie_profesionala" and mandatory.question_ro is None
+    assert mandatory.share == 1
+    voluntary = apply_answer(asked, asked.choices[1][0], profile=PROFILE)
+    assert voluntary.cap_key == "cotizatii_profesionale" and voluntary.share == 1
+    with pytest.raises(ValueError):
+        apply_answer(asked, f"{CATEGORY_PREFIX}software", profile=PROFILE)  # never offered
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "asigurare auto RCA pentru mașina folosită și, uneori, personal",
+        "service auto, mașina e folosită pentru clienți și în weekend pentru familie",
+        "car insurance, the car is used for work and sometimes for the family",
+    ],
+)
+def test_personal_use_a_few_words_after_and_is_mixed_use(text):
+    """Cod fiscal art. 68 alin. (7) lit. k): 50% when the vehicle is not used exclusively
+    for the activity."""
+    result = classify(expense(text), PROFILE)
+    assert (result.deductibility, result.share) == ("limited", Decimal("0.5"))
+    assert not result.personal_use and result.question_ro is None
+
+
+def test_for_the_activity_after_looks_personal_keeps_the_category_rules():
+    """ "E pentru activitate" is not 100% by default: a vehicle cost still gets the
+    exclusive-or-mixed question (art. 68 alin. (7) lit. k)), a phone bill the share."""
+    asked = classify(expense("rca mașină personală"), PROFILE)
+    assert asked.personal_use
+    business = apply_answer(asked, "business", profile=PROFILE)
+    assert business.question_ro and not business.choices and not business.personal_use
+    assert (business.deductibility, business.share) == ("limited", Decimal("0.5"))
+    assert apply_answer(business, "mixed", profile=PROFILE).share == Decimal("0.5")
+    assert apply_answer(business, "business", profile=PROFILE).share == 1
+    phone = apply_answer(classify(expense("internet personal"), PROFILE), "business")
+    assert phone.question_ro and phone.share == 0
+    assert apply_answer(phone, "mixed", Decimal("0.3"), profile=PROFILE).share == Decimal("0.3")
+    # A capped category goes back to its cap, never to 100%.
+    gym = classify(expense("abonament înot pentru copil"), PROFILE)
+    assert apply_answer(gym, "business", profile=PROFILE).cap_key == "abonament_sportiv"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "am scos bani pentru mine",
+        "retragere personală",
+        "retragere numerar pentru familie",
+        "transfer în contul personal",
+        "personal withdrawal for myself",
+        "owner withdrawal",
+    ],
+)
+def test_owner_withdrawal_is_filed_as_non_deductible_without_asking(text):
+    """OMFP 170/2015 cap. V: the journal holds every payment of the activity, also those
+    that are not expenses; Cod fiscal art. 68 alin. (7) lit. a): never deductible."""
+    result = classify(expense(text, "500", doc_type=None), PROFILE)
+    assert result.category == "in_afara_cheltuielilor"
+    assert result.deductibility == "none" and result.share == 0
+    assert result.question_ro is None and not result.personal_use and not result.choices
+    assert "OMFP 170/2015" in result.source
+    assert apply_answer(result, "business", profile=PROFILE).deductibility == "none"
+
+
+def test_personal_spending_paid_from_the_pfa_money_is_filed_as_non_deductible():
+    """OMFP 170/2015 cap. V (journal); OMFP 3254/2017 art. 5 alin. (4) (not in the fiscal
+    register); Cod fiscal art. 68 alin. (7) lit. a)."""
+    asked = classify(expense("cumpărături Lidl", doc_type="bon"), PROFILE)
+    filed = apply_answer(asked, PAID_FROM_BUSINESS, profile=PROFILE)
+    assert (filed.deductibility, filed.share, filed.cap_key) == ("none", 0, None)
+    assert filed.paid_from_business and not filed.personal_use and filed.question_ro is None
+    assert "art. 68 alin. (7) lit. a)" in filed.source and "OMFP 170/2015" in filed.source
+    assert "Registrul-jurnal" in filed.reply_notes_ro[0]
+    assert "journal" in filed.reply_notes_en[0]
+    # The same choice after "Personal" on a category question.
+    fuel = apply_answer(classify(expense("benzină"), PROFILE), "personal", profile=PROFILE)
+    assert fuel.personal_use and "PFA" in fuel.question_ro
+    assert apply_answer(fuel, PAID_FROM_BUSINESS, profile=PROFILE).paid_from_business
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "abonament sală",
+        "abonament la sală de sport",
+        "abonament fitness personal",
+        "abonament înot pentru mine",
+        "abonament bazin",
+        "yoga",
+        "gym",
+        "sports club membership for myself",
+    ],
+)
+def test_sports_membership_wording_reaches_its_cap_even_when_called_personal(text):
+    """Cod fiscal art. 68 alin. (5) lit. r): the taxpayer's sports membership, within 100
+    euro a year; it is deductible although it is a personal expense."""
+    result = classify(expense(text), PROFILE)
+    assert (result.category, result.deductibility, result.cap_key) == (
+        "abonament_sportiv",
+        "limited",
+        "abonament_sportiv",
+    )
+    assert result.question_ro is None and not result.personal_use
+    assert "art. 68 alin. (5) lit. r)" in result.source
+
+
+def test_capped_personal_deductions_are_for_the_taxpayer_only():
+    """Cod fiscal art. 68 alin. (5) lit. h): "plătite în scopul personal al contribuabilului":
+    a family member's subscription is asked, the taxpayer's own goes to the cap."""
+    for text, cap in (
+        ("abonament medical personal", "sanatate"),
+        ("pensie facultativă pentru mine", "pensie_facultativa"),
+    ):
+        own = classify(expense(text), PROFILE)
+        assert own.cap_key == cap and own.question_ro is None
+    family = classify(expense("abonament medical pentru soție"), PROFILE)
+    assert family.personal_use and "titular" in family.question_ro
+    assert [choice[0] for choice in family.choices] == ["business", PAID_FROM_BUSINESS, DROP]
+    assert family.choices[0][1] == "Este al meu (titular)"
+
+
+def test_vat_payer_amount_with_vat_is_taken_net_at_the_standard_rate():
+    """OMFP 3254/2017 art. 5 alin. (6): deducted VAT is not an expense; Cod fiscal art. 291
+    alin. (1): standard rate 21%. Computed, so marked to be checked."""
+    for text in (
+        "hosting 121 lei cu TVA",
+        "hosting 121 lei TVA inclus",
+        "hosting 121 lei with VAT",
+    ):
+        result = classify(expense(text, "121", raw=text), VAT_PAYER_2026)
+        assert result.vat_amount == Decimal("21.00") and result.vat_computed
+        assert result.vat_rate == Decimal("0.21")
+        assert result.entry_value == Decimal("100.00")
+        assert result.deductibility == "full" and result.needs_review
+        assert "21,00 lei" in result.reply_notes_ro[0] and "100,00 lei" in result.reply_notes_ro[0]
+        assert "21.00 lei" in result.reply_notes_en[0]
+    # The reduced rate stated in the message (art. 291 alin. (2)): 111 = 100 + 11%.
+    reduced = "carte de specialitate 111 lei TVA inclus 11%"
+    result = classify(expense(reduced, "111", raw=reduced), VAT_PAYER_2026)
+    assert (result.vat_amount, result.vat_rate) == (Decimal("11.00"), Decimal("0.11"))
+    # Someone who is not registered for VAT deducts the gross amount: nothing is taken out.
+    plain = classify(expense("hosting 121 lei cu TVA", "121"), PROFILE)
+    assert plain.vat_amount is None and not plain.needs_review
+
+
+def test_vat_payer_fixed_asset_threshold_uses_the_net_amount():
+    text = "laptop 6000 lei cu TVA"
+    result = classify(expense(text, "6000", raw=text), VAT_PAYER_2026)
+    assert result.entry_value == Decimal("4958.68")  # 6,000 / 1.21
+    assert result.deductibility == "full"  # below 5,000 lei net: not a fixed asset
+
+
+def test_vat_payer_without_a_word_about_vat_is_flagged_not_guessed():
+    for text in ("hosting 121 lei", "hosting 100 lei + TVA"):
+        result = classify(expense(text, "121", raw=text), VAT_PAYER_2026)
+        assert result.vat_amount is None and result.vat_unknown and result.needs_review
+        assert "plătitor de TVA" in result.reply_notes_ro[0]
+        assert "registered for VAT" in result.reply_notes_en[0]
+    # The VAT amount given by the user, or a supplier without VAT: nothing to flag.
+    stated = classify(expense("hosting", "121", vat_amount=Decimal(21)), VAT_PAYER_2026)
+    assert not stated.vat_unknown and not stated.needs_review
+    no_vat = "hosting 121 lei furnizor neplătitor de TVA"
+    assert not classify(expense(no_vat, "121", raw=no_vat), VAT_PAYER_2026).vat_unknown
+
+
+def test_surface_fraction_is_read_as_the_share():
+    assert share_in_text("chirie, 12 mp din 60 mp pentru birou") == Decimal("0.2000")
+    assert share_in_text("rent, 15 sqm out of 75 used as office") == Decimal("0.2000")
+    result = classify(expense("chirie apartament 12 mp din 60 mp folosiți pentru birou"), PROFILE)
+    assert result.share == Decimal("0.2000") and result.question_ro is None
+
+
+def test_asset_explanation_shows_the_life_the_user_stated():
+    result = classify(expense("laptop Dell amortizare 4 ani", "6500"), PROFILE)
+    assert "Amortizare liniară pe 4 ani" in result.explanation_ro
+    assert "durata aleasă de tine" in result.explanation_ro

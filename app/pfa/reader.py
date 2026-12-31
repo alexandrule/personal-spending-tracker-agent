@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
+from app.pfa.own_moves import is_own_move
 from app.pfa.types import Entry, ReadResult
 
 _DIA = str.maketrans(
@@ -1074,6 +1075,26 @@ def _analyse(work: str, disp: str, hard: int, today: date, lei: str) -> _Piece:
     return piece
 
 
+def is_own_account_move(text: str) -> bool:
+    """A withdrawal, deposit, exchange or transfer between the user's own accounts: money
+    whose source and destination are both the user's own (the rule is in ``own_moves``)."""
+    whole = normalize(text or "")
+    return any(
+        bool(_CUE_RX["internal"].search(line)) or is_own_move(line)
+        for line in whole.splitlines()
+        if line.strip()
+    )
+
+
+def _never_file_an_own_move(text: str, result: ReadResult) -> ReadResult:
+    """A movement between the user's own accounts is not an expense and not income: it is
+    never returned as entries to file, only with the question already asked for an ATM
+    withdrawal. Applies to every user, whatever the country."""
+    if not result.entries or not is_own_account_move(text):
+        return result
+    return _unsure("internal", result.entries)
+
+
 # ---------------------------------------------------------------- questions
 _Q = {
     "nonbiz": (
@@ -1218,8 +1239,10 @@ def read_message(
         # Russian-influenced words) is a thin layer over this reader; Romania never uses it.
         from app.pfa.md import words
 
-        return words.read(text, today, default_currency, _read_message)
-    return _read_message(text, today, default_currency, lei)
+        result = words.read(text, today, default_currency, _read_message)
+    else:
+        result = _read_message(text, today, default_currency, lei)
+    return _never_file_an_own_move(text, result)
 
 
 def _resolve_lei(default_currency: str, lei_means: str | None) -> str:

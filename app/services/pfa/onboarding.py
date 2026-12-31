@@ -23,6 +23,9 @@ STATE_INSURANCE = "insurance"
 STATE_SALARY = profile.STATE_SALARY  # asked after "Angajat" at the insurance question
 STATE_EMPLOYEE = "employee"  # asked for some regimes only; stores has_other_insurance
 STATE_PENSIONER = "pensioner"  # asked for some regimes only; stores pensioner
+STATE_INSURED = "insured"  # already medically insured; stores has_other_insurance
+# A personal exemption already used at a workplace; stores exemption_used_at_work.
+STATE_EXEMPTION = "exemption"
 STATE_DONE = "done"
 
 REGIME_UNKNOWN = "unknown"
@@ -74,6 +77,18 @@ def steps(user: PfaUser, core: PfaCore) -> list[str]:
     return asked + _country_steps(core.country(user.country), user.regime)
 
 
+def _total_known(user: PfaUser, core: PfaCore) -> bool:
+    """Whether the number of questions this user will be asked is already certain."""
+    if user.onboarding_state == STATE_COUNTRY:
+        countries = list(core.countries.values())
+        return len({len(c.onboarding) for c in countries}) == 1 and not any(
+            c.onboarding_by_regime for c in countries
+        )
+    if user.onboarding_state == STATE_REGIME:
+        return not core.country(user.country).onboarding_by_regime
+    return True
+
+
 def is_first_question(user: PfaUser, core: PfaCore) -> bool:
     return user.onboarding_state == first_state(core)
 
@@ -84,7 +99,12 @@ def question(user: PfaUser, core: PfaCore) -> tuple[str, dict[str, Any]] | None:
     if state == STATE_DONE:
         return None
     order = steps(user, core)
-    number = f"{order.index(state) + 1}/{len(order)} · " if state in order else ""
+    number = ""
+    if state in order:
+        # The total is shown only once it is certain: it can depend on the country and,
+        # for some countries, on the regime, and a total that later changes misleads.
+        total = f"/{len(order)}" if _total_known(user, core) else ""
+        number = f"{order.index(state) + 1}{total} · "
     if state == STATE_COUNTRY:
         buttons = [
             (c.name_en if lang == "en" else c.name_ro, f"ob:country:{c.code}")
@@ -114,6 +134,10 @@ def question(user: PfaUser, core: PfaCore) -> tuple[str, dict[str, Any]] | None:
         return number + t(lang, "q_employee"), _yes_no(lang, "ob:employee")
     if state == STATE_PENSIONER:
         return number + t(lang, "q_pensioner"), _yes_no(lang, "ob:pensioner")
+    if state == STATE_INSURED:
+        return number + t(lang, "q_insured"), _yes_no(lang, "ob:insured")
+    if state == STATE_EXEMPTION:
+        return number + t(lang, "q_exemption"), _yes_no(lang, "ob:exemption")
     return None
 
 
@@ -159,6 +183,9 @@ def apply_answer(user: PfaUser, core: PfaCore, step: str, value: str) -> bool:
         if value != REGIME_UNKNOWN and country.regime(value) is None:
             return False
         user.regime = value
+        # An answer given for another regime is not carried over: it is asked again
+        # where the new regime needs it.
+        user.exemption_used_at_work = None
     elif step == STATE_VAT and value in ("0", "1"):
         user.vat_payer = value == "1"
     elif step == STATE_INSURANCE and profile.apply_insurance(user, value):
@@ -168,8 +195,10 @@ def apply_answer(user: PfaUser, core: PfaCore, step: str, value: str) -> bool:
             return True
     elif step == STATE_SALARY and profile.apply_salary(user, value):
         step = STATE_INSURANCE  # the salary question belongs to the insurance step
-    elif step in (STATE_INSURANCE, STATE_EMPLOYEE) and value in ("0", "1"):
+    elif step in (STATE_INSURANCE, STATE_EMPLOYEE, STATE_INSURED) and value in ("0", "1"):
         user.has_other_insurance = value == "1"
+    elif step == STATE_EXEMPTION and value in ("0", "1"):
+        user.exemption_used_at_work = value == "1"
     elif step == STATE_PENSIONER and value in ("0", "1"):
         user.pensioner = value == "1"
     else:
@@ -180,8 +209,12 @@ def apply_answer(user: PfaUser, core: PfaCore, step: str, value: str) -> bool:
 
 def done_text(user: PfaUser, core: PfaCore, trial_days: int) -> str:
     lang = user.language
-    lines = [t(lang, "onboarding_done", days=trial_days)]
-    regime = core.country(user.country).regime(user.regime)
+    country = core.country(user.country)
+    income_first = user.regime in country.income_first
+    lines = [
+        t(lang, "onboarding_done_income" if income_first else "onboarding_done", days=trial_days)
+    ]
+    regime = country.regime(user.regime)
     if regime is not None:
         note = regime.note_en if lang == "en" else regime.note_ro
         if note:

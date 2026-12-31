@@ -1,4 +1,5 @@
 import re
+from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 from fastapi import FastAPI
@@ -11,12 +12,17 @@ BOT = "contabot_test_bot"
 ROUTES = {
     "/": "ro",
     "/en": "en",
+    "/md": "ro",
+    "/md/en": "en",
     "/confidentialitate": "ro",
     "/privacy": "en",
     "/termeni": "ro",
     "/terms": "en",
 }
-LANDING = ["/", "/en"]
+LANDING = ["/", "/en", "/md", "/md/en"]
+MD_LANDING = ["/md", "/md/en"]
+# Each landing page and the same page for the other country.
+COUNTRY_SWITCH = {"/": "/md", "/en": "/md/en", "/md": "/", "/md/en": "/en"}
 LEGAL = ["/confidentialitate", "/privacy", "/termeni", "/terms"]
 
 # The only bracketed placeholders allowed, and only on the legal pages.
@@ -33,6 +39,7 @@ LEGAL_PLACEHOLDERS = {
         "[DURATA COPIILOR DE SIGURANȚĂ]",
         "[DATA ULTIMEI ACTUALIZĂRI]",
         "[REGULA DE REÎNNOIRE ȘI RAMBURSARE]",
+        "[LEGEA MOLDOVEI PRIVIND PROTECȚIA DATELOR]",
     },
     "en": {
         "[CONTROLLER NAME]",
@@ -46,7 +53,12 @@ LEGAL_PLACEHOLDERS = {
         "[BACKUP RETENTION]",
         "[LAST UPDATED DATE]",
         "[RENEWAL AND REFUND RULE]",
+        "[MOLDOVAN DATA-PROTECTION LAW]",
     },
+}
+
+LEGAL_PLACEHOLDERS_BEFORE_MOLDOVA = {
+    name for names in LEGAL_PLACEHOLDERS.values() for name in names if "MOLDOV" not in name
 }
 
 FORBIDDEN = ["{{", "}}", "lorem", "ipsum", "todo", "tbd", "xxx", "example.com", "placeholder"]
@@ -267,3 +279,235 @@ def test_main_app_serves_the_pages_without_an_api_key() -> None:
             assert client.get(path).status_code == 200
     finally:
         app.dependency_overrides.pop(get_api_key, None)
+
+
+# --- Republic of Moldova ---------------------------------------------------------------
+
+
+def test_moldovan_landing_copy_in_romanian(web_client: TestClient) -> None:
+    text = visible_text(web_client.get("/md").text)
+
+    assert "Deschide în Telegram" in text
+    assert "Republica Moldova" in text
+    for word in ("antreprenor independent", "SFS", "CNAS", "AOAM", "BNM", "CET18", "lei"):
+        assert word in text, word
+    for form in ("activitate independentă", "patentă", "întreprinzător individual"):
+        assert form in text, form
+    assert "Jurnal de încasări și plăți" in text
+    assert "/registru" in text and "/scadente" in text and "/export" in text
+    assert "/datele_mele" in text and "/sterge_cont" in text
+    assert "14 zile gratuit" in text
+    assert not re.search("[şţŞŢ]", text)
+    # Nothing Romanian-only is promised to a Moldovan visitor.
+    for word in ("PFA", "Declarația Unică", "CASS", "ANAF", "49 lei"):
+        assert word not in text, word
+
+
+def test_moldovan_landing_copy_in_english(web_client: TestClient) -> None:
+    text = visible_text(web_client.get("/md/en").text)
+
+    assert "Open in Telegram" in text
+    assert "Republic of Moldova" in text
+    assert "independent entrepreneur" in text and "antreprenor independent" in text
+    assert "National Bank of Moldova" in text
+    assert "14 days free" in text
+    assert "Deschide în Telegram" not in text
+    for word in ("PFA", "Declarația Unică", "49 lei"):
+        assert word not in text, word
+
+
+def test_moldovan_landing_states_the_honest_limits(web_client: TestClient) -> None:
+    ro = visible_text(web_client.get("/md").text)
+    en = visible_text(web_client.get("/md/en").text)
+
+    assert "Nu este contabil și nici consultant fiscal" in ro
+    assert "este o estimare, nu un sfat fiscal" in ro
+    assert "Suma din avizul de plată este cea care contează" in ro
+    assert "Regulile marcate „de verificat” nu sunt încă confirmate" in ro
+    assert "Verifică cifrele înainte să plătești sau să depui" in ro
+    assert "evidență de lucru, nu un formular oficial" in ro
+    assert "not an accountant or a tax adviser" in en
+    assert "an estimate, not tax advice" in en
+    assert "payment notice is the one that counts" in en
+    assert "are not confirmed yet" in en
+    assert "a working record, not an official form" in en
+
+
+def test_moldovan_chat_example_uses_the_bot_wording(web_client: TestClient) -> None:
+    ro = visible_text(web_client.get("/md").text)
+    en = visible_text(web_client.get("/md/en").text)
+
+    assert "am primit 500 EUR de la Acme prin Payoneer" in ro
+    assert "Trecut în registru:" in ro and "Curs oficial BNM din ziua operațiunii" in ro
+    assert "estimare, de verificat înainte de plată sau depunere" in ro
+    assert "Impozit unic, de la începutul anului" in ro
+    assert "received 500 EUR from Acme via Payoneer" in en
+    assert "an estimate, check before paying or filing" in en
+    assert "Single tax, year to date" in en
+
+
+def test_moldovan_example_figures_follow_the_rules_data(web_client: TestClient) -> None:
+    """The example states a rate and a ceiling: both must be unflagged in the rules data."""
+    from app.pfa.md.rules import load_rules
+
+    rules = load_rules(2026)
+    rate, ceiling = rules.rule("antreprenor.rate"), rules.rule("antreprenor.ceiling")
+    assert not rate.needs_review and not ceiling.needs_review
+    assert rate.number == Decimal("0.15") and ceiling.number == Decimal(1200000)
+
+    income = (Decimal(500) * Decimal("20.0250")).quantize(Decimal("0.01"))
+    tax = (income * rate.number).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    left = ceiling.number - income
+    assert (income, tax, left) == (Decimal("10012.50"), Decimal("1501.88"), Decimal("1189987.50"))
+
+    ro = visible_text(web_client.get("/md").text)
+    en = visible_text(web_client.get("/md/en").text)
+    for figure in ("10.012,50 lei", "1.501,88 lei", "1.200.000,00 lei", "1.189.987,50 lei"):
+        assert figure in ro, figure
+    for figure in ("10,012.50 MDL", "1,501.88 MDL", "1,200,000.00 MDL", "1,189,987.50 MDL"):
+        assert figure in en, figure
+    # No other rate is stated anywhere on the Moldovan pages.
+    for text in (ro, en):
+        assert set(re.findall(r"\d+(?:[.,]\d+)?\s?%", text)) == {"15%"}
+
+
+@pytest.mark.parametrize("path", ROUTES)
+def test_pages_show_no_internal_tags(web_client: TestClient, path: str) -> None:
+    html = web_client.get(path).text
+    text = visible_text(html)
+
+    assert not re.search(r"\[(?:C1|C2|UNCONFIRMED)\]", html)
+    assert not re.search(r"\b(?:C1|C2|UNCONFIRMED)\b", text)
+    assert "neconfirmat (null)" not in text
+
+
+@pytest.mark.parametrize("path", MD_LANDING)
+def test_moldovan_price_is_in_telegram_stars_from_the_setting(
+    web_client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    from app.core.config import get_settings
+
+    default = get_settings().pfa_price_stars
+    assert web.price_stars() == default
+    text = visible_text(web_client.get(path).text)
+    assert f"{default} Telegram Stars" in text
+    assert f'<p class="price-big">{default} <small>Telegram Stars' in web_client.get(path).text
+    assert "MDL a month" not in text and "MDL pe lună" not in text
+
+    monkeypatch.setattr(web, "price_stars", lambda: 777)
+
+    text = visible_text(web_client.get(path).text)
+    assert "777 Telegram Stars" in text
+    assert f"{default} Telegram Stars" not in text
+
+
+def test_terms_state_the_moldovan_price_in_stars(
+    web_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(web, "price_stars", lambda: 777)
+
+    assert "777 Telegram Stars pe lună" in visible_text(web_client.get("/termeni").text)
+    assert "777 Telegram Stars a month" in visible_text(web_client.get("/terms").text)
+
+
+def test_display_name_is_per_country(
+    web_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert web.display_name("ro") == web.PRODUCT_NAME
+    assert web.display_name("md") == web.COUNTRY_DISPLAY_NAMES["md"]
+    assert "PFA" not in web.display_name("md")
+    for path in MD_LANDING:
+        html = web_client.get(path).text
+        assert f"<title>{web.display_name('md')}:" in html
+        assert web.PRODUCT_NAME not in html
+    for path in ("/", "/en"):
+        assert f"<title>{web.PRODUCT_NAME}:" in web_client.get(path).text
+
+    # PRODUCT_NAME stays the single constant: without a mapping every page follows it.
+    monkeypatch.setattr(web, "PRODUCT_NAME", "Alt Nume")
+    monkeypatch.setattr(web, "COUNTRY_DISPLAY_NAMES", {})
+
+    for path in ROUTES:
+        assert "Alt Nume" in web_client.get(path).text
+        assert "Registru PFA" not in web_client.get(path).text
+
+
+@pytest.mark.parametrize(("path", "other"), COUNTRY_SWITCH.items())
+def test_landing_pages_switch_between_the_two_countries(
+    web_client: TestClient, path: str, other: str
+) -> None:
+    html = web_client.get(path).text
+    switches = re.findall(r'<nav class="country"[^>]*>(.*?)</nav>', html, flags=re.DOTALL)
+
+    # One in the header and one in the footer; each marks this country and links to the other.
+    assert len(switches) == 2
+    for switch in switches:
+        assert re.findall(r'href="([^"]*)"', switch) == [other]
+        assert switch.count('aria-current="true"') == 1
+        current = re.search(r'<span aria-current="true">([^<]*)</span>', switch)
+        assert current is not None
+        assert ("Moldova" in current.group(1)) == path.startswith("/md")
+        # Romania first, Moldova second, on every page.
+        names = re.findall(r">([^<>]*(?:Rom[aâ]nia|Moldova)[^<>]*)<", switch)
+        assert len(names) == 2 and "Rom" in names[0] and "Moldova" in names[1]
+    # The page of the other country links back to this one, in the same language.
+    assert f'href="{path}"' in web_client.get(other).text
+    assert ROUTES[path] == ROUTES[other]
+
+
+@pytest.mark.parametrize("path", LEGAL)
+def test_legal_pages_read_correctly_for_a_moldovan_visitor(
+    web_client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    html = web_client.get(path).text
+    text = visible_text(html)
+    ro = ROUTES[path] == "ro"
+
+    assert (
+        "România și din Republica Moldova" if ro else "Romania and in the Republic of Moldova"
+    ) in text
+    assert (
+        "Utilizatorii din Republica Moldova" if ro else "Users in the Republic of Moldova"
+    ) in text
+    assert f'href="{"/md" if ro else "/md/en"}"' in html
+    assert web.display_name("md") in text
+    # The Moldovan section carries its own draft notice, under the same switch.
+    assert html.count('class="draft"') == 2
+    assert (
+        "Ciornă pentru Republica Moldova" if ro else "Draft for the Republic of Moldova"
+    ) in text
+    if path in ("/confidentialitate", "/privacy"):
+        assert "CNPDCP" in text
+        placeholder = LEGAL_PLACEHOLDERS[ROUTES[path]] - LEGAL_PLACEHOLDERS_BEFORE_MOLDOVA
+        assert len(placeholder) == 1 and placeholder.pop() in text
+    else:
+        assert "Telegram Stars" in text and "SFS" in text
+        assert ("lei românești" if ro else "Romanian lei") in text
+
+    monkeypatch.setattr(web, "SHOW_LEGAL_DRAFT_NOTICE", False)
+
+    assert 'class="draft"' not in web_client.get(path).text
+
+
+@pytest.mark.parametrize("path", ROUTES)
+def test_pages_have_no_javascript(web_client: TestClient, path: str) -> None:
+    html = web_client.get(path).text
+
+    assert "<script" not in html.lower()
+    assert "javascript:" not in html.lower()
+    assert not re.search(r"<[^>]+\son[a-z]+\s*=", html)
+    assert "script-src" not in web_client.get(path).headers["content-security-policy"]
+
+
+@pytest.mark.parametrize("path", ROUTES)
+def test_links_inside_a_page_point_to_something(web_client: TestClient, path: str) -> None:
+    html = web_client.get(path).text
+    ids = set(re.findall(r'\sid="([^"]+)"', html))
+
+    for target in re.findall(r'href="#([^"]*)"', html):
+        assert target in ids, f"{path} links to missing #{target}"
+    for labelled in re.findall(r'aria-labelledby="([^"]+)"', html):
+        assert labelled in ids, f"{path} is labelled by missing #{labelled}"
+    assert len(re.findall(r'\sid="([^"]+)"', html)) == len(ids)
+    for href in re.findall(r'href="([^"]*)"', html):
+        assert href.startswith(("/", "#", "https://t.me/", "data:")), href

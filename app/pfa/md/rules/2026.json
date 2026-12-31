@@ -37,16 +37,16 @@
       "verify": false
     },
     "exemption.income_cap": {
-      "label_ro": "Plafonul de venit peste care se pierde scutirea personală",
-      "label_en": "Income cap above which the personal exemption is lost",
-      "value": null,
+      "label_ro": "Plafonul de venit impozabil de la care nu se mai acordă scutirea personală",
+      "label_en": "Taxable-income cap from which the personal exemption is no longer given",
+      "value": "360000",
       "unit": "lei",
       "legal_ref": "CF art. 33 alin. (1)",
-      "confidence": "UNCONFIRMED",
-      "source_url": "",
-      "note_ro": "Sursele consultate dau doar 360.000 lei din cunoștințe anterioare, neconfirmat: scutirea se aplică aici fără plafon și se semnalează.",
-      "note_en": "The sources consulted give only 360,000 lei from prior knowledge, unconfirmed: the exemption is applied here without a cap and flagged.",
-      "verify": false
+      "confidence": "C1",
+      "source_url": "https://monitorul.fisc.md/scutirile-personale-pentru-anul-2026-nu-au-fost-revizuite/",
+      "note_ro": "Scutirea se acordă persoanelor cu venit impozabil anual sub 360.000 lei. Dacă exact 360.000 lei mai dă dreptul la scutire nu este confirmat.",
+      "note_en": "The exemption is given to persons with yearly taxable income under 360,000 lei. Whether exactly 360,000 lei still qualifies is not confirmed.",
+      "verify": true
     },
     "vat.threshold": {
       "label_ro": "Pragul de înregistrare ca plătitor de TVA",
@@ -85,16 +85,16 @@
       "verify": false
     },
     "cnas.schedule": {
-      "label_ro": "Calendarul de plată al contribuției fixe CNAS",
-      "label_en": "Payment schedule of the CNAS fixed contribution",
-      "value": null,
-      "unit": "text",
-      "legal_ref": "Legea BASS (anexă)",
-      "confidence": "UNCONFIRMED",
-      "source_url": "",
-      "note_ro": "Nu a fost găsit (lunar/trimestrial, termene).",
-      "note_en": "Not found (monthly/quarterly, due dates).",
-      "verify": false
+      "label_ro": "Contribuția fixă CNAS se plătește lunar, până pe 25 a lunii următoare",
+      "label_en": "The CNAS fixed contribution is paid monthly, by the 25th of the following month",
+      "value": "25",
+      "unit": "day",
+      "legal_ref": "Legea BASS (anexă); Ordinul CNAS 31-A din 18.02.2026",
+      "confidence": "C1",
+      "source_url": "cnas.gov.md",
+      "note_ro": "O singură sursă.",
+      "note_en": "One source.",
+      "verify": true
     },
     "aoam.full": {
       "label_ro": "Prima AOAM în sumă fixă, integrală",
@@ -229,8 +229,8 @@
       "verify": false
     },
     "antreprenor.covers": {
-      "label_ro": "Impozitul unic acoperă impozitul pe venit, CNAS (BASS) și CNAM (AOAM)",
-      "label_en": "The single tax covers income tax, social insurance (CNAS) and medical insurance (CNAM)",
+      "label_ro": "Impozitul unic acoperă impozitul pe venit, CNAS (BASS), CNAM (AOAM) și taxele locale",
+      "label_en": "The single tax covers income tax, social insurance (CNAS), medical insurance (CNAM) and local taxes",
       "value": null,
       "unit": "text",
       "legal_ref": "CF cap. 10^4",
@@ -362,15 +362,15 @@
     },
     "antreprenor.cash_register": {
       "label_ro": "Echipamentul de casă și control este obligatoriu doar dacă încasezi numerar",
-      "label_en": "A cash register is mandatory only if cash is accepted",
+      "label_en": "Cash-register equipment (echipament de casă și control) is mandatory only if cash is accepted",
       "value": null,
       "unit": "text",
       "legal_ref": "CF cap. 10^4",
       "confidence": "C1",
       "source_url": "https://freelance.mded.gov.md/en/",
-      "note_ro": "",
-      "note_en": "",
-      "verify": false
+      "note_ro": "O singură sursă.",
+      "note_en": "One source.",
+      "verify": true
     },
     "antreprenor.no_withholding": {
       "label_ro": "Plătitorii din Moldova nu rețin impozitul de 12% la plățile către antreprenori independenți",
@@ -380,9 +380,9 @@
       "legal_ref": "CF art. 90 (dedus)",
       "confidence": "C1",
       "source_url": "https://www.pwc.com/md/en/tla/tla2026/amendments-to-tax-legislation-and-other-normative-acts.html",
-      "note_ro": "",
-      "note_en": "",
-      "verify": false
+      "note_ro": "Dedus din art. 90, nu citit în text.",
+      "note_en": "Inferred from art. 90, not read in the text.",
+      "verify": true
     },
     "antreprenor.vat_cet18": {
       "label_ro": "Legătura cu pragul de TVA și cu declarația CET18",
@@ -481,16 +481,16 @@
       "verify": false
     },
     "activ_indep.cnas": {
-      "label_ro": "Dacă contribuția fixă CNAS este obligatorie pentru acest grup",
-      "label_en": "Whether the CNAS fixed contribution is compulsory for this group",
-      "value": null,
-      "unit": "text",
-      "legal_ref": "Legea BASS, anexa pct. 1.1–1.6",
-      "confidence": "UNCONFIRMED",
-      "source_url": "",
-      "note_ro": "Nestabilit: nu se adaugă la total.",
-      "note_en": "Not established: not added to the total.",
-      "verify": false
+      "label_ro": "Contribuția fixă anuală CNAS a comerciantului independent",
+      "label_en": "CNAS fixed annual contribution of an independent retail trader",
+      "value": "22878",
+      "unit": "lei",
+      "legal_ref": "Legea BASS 2026 nr. 320/2025, anexa pct. 1.6; Ordinul CNAS 31-A din 18.02.2026",
+      "confidence": "C1",
+      "source_url": "https://monitorul.fisc.md/contributiile-de-asigurari-sociale-de-stat-obligatorii-in-suma-fixa-pentru-anul-2026/",
+      "note_ro": "O singură sursă. Nu se datorează de pensionari și persoane cu dizabilități; scutirea celor care sunt și angajați nu este lămurită.",
+      "note_en": "One source. Not due from pensioners and persons with disabilities; whether an employee is exempt is not settled.",
+      "verify": true
     },
     "activ_indep.cash_register": {
       "label_ro": "Echipament de casă și control obligatoriu; evidența se ține prin sistemul informațional „Activitate independentă” al SFS",
@@ -553,16 +553,16 @@
       "verify": false
     },
     "patenta.aoam_tier": {
-      "label_ro": "Categoria de reducere AOAM a titularului de patentă",
-      "label_en": "The patent holder's AOAM reduction tier",
-      "value": null,
+      "label_ro": "Prima AOAM a titularului de patentă, redusă cu 80%, plătită până la 31 martie",
+      "label_en": "The patent holder's AOAM premium, reduced by 80%, paid by 31 March",
+      "value": "2527",
       "unit": "lei",
       "legal_ref": "Legea 1593/2002 anexa nr. 2",
-      "confidence": "UNCONFIRMED",
-      "source_url": "",
-      "note_ro": "Între 2.527 și 12.636 lei în 2026; nestabilit: nu se adaugă la total.",
-      "note_en": "Between 2,527 and 12,636 lei in 2026; not established: not added to the total.",
-      "verify": false
+      "confidence": "C1",
+      "source_url": "radiomoldova.md p/66940; moldpres.md (comunicat CNAM, 1 ianuarie)",
+      "note_ro": "O singură sursă.",
+      "note_en": "One source.",
+      "verify": true
     },
     "ii.base": {
       "label_ro": "Întreprinzător individual: 12% din venitul impozabil anual (venit minus cheltuieli documentate ale activității), cu scutirile persoanei",
@@ -601,28 +601,28 @@
       "verify": false
     },
     "ii.cnas": {
-      "label_ro": "Întreprinzătorul individual plătește contribuția fixă anuală CNAS",
-      "label_en": "An individual entrepreneur pays the CNAS fixed annual contribution",
+      "label_ro": "Fondatorul întreprinderii individuale plătește contribuția fixă anuală CNAS",
+      "label_en": "The founder of an individual enterprise pays the CNAS fixed annual contribution",
       "value": null,
       "unit": "text",
-      "legal_ref": "Legea BASS 2026 nr. 320/2025, anexa pct. 1.1–1.6",
-      "confidence": "UNCONFIRMED",
-      "source_url": "",
-      "note_ro": "Suma este confirmată; că întreprinzătorul individual intră în anexă nu este.",
-      "note_en": "The amount is confirmed; that an individual entrepreneur falls under the annex is not.",
+      "legal_ref": "Legea BASS 2026 nr. 320/2025, anexa; Ordinul CNAS 31-A din 18.02.2026",
+      "confidence": "C1",
+      "source_url": "cnas.gov.md",
+      "note_ro": "Scutirea fondatorului care este și angajat nu este lămurită.",
+      "note_en": "Whether a founder who is also an employee is exempt is not settled.",
       "verify": false
     },
     "ii.aoam_discount": {
-      "label_ro": "Reducere AOAM pentru întreprinzătorul individual",
-      "label_en": "AOAM discount for an individual entrepreneur",
+      "label_ro": "Fondatorul întreprinderii individuale: prima AOAM redusă cu 80% dacă este plătită până la 31 martie, prima integrală după",
+      "label_en": "Founder of an individual enterprise: AOAM premium reduced by 80% if paid by 31 March, the full premium after",
       "value": null,
       "unit": "text",
       "legal_ref": "Legea 1593/2002 anexa nr. 2",
-      "confidence": "UNCONFIRMED",
-      "source_url": "",
-      "note_ro": "Neidentificată: se arată prima integrală.",
-      "note_en": "Not identified: the full premium is shown.",
-      "verify": false
+      "confidence": "C1",
+      "source_url": "radiomoldova.md p/66940; moldpres.md (comunicat CNAM, 1 ianuarie)",
+      "note_ro": "O singură sursă.",
+      "note_en": "One source.",
+      "verify": true
     },
     "ii.return": {
       "label_ro": "Declarația anuală (UNIF21/DAJ) și plata: până la 25 martie a anului următor",
@@ -673,11 +673,11 @@
       "verify": false
     },
     "cet18.employee": {
-      "label_ro": "Angajat care folosește deja scutirea personală la angajator: 12% din tot venitul, fără primă AOAM",
-      "label_en": "An employee who already uses the personal exemption at the employer: 12% of all the income, no AOAM premium",
+      "label_ro": "Scutirea personală folosită deja la un loc de muncă nu se mai aplică încă o dată: 12% din tot venitul",
+      "label_en": "A personal exemption already used at a workplace is not applied again: 12% of all the income",
       "value": null,
       "unit": "text",
-      "legal_ref": "CF art. 33; Legea 1593/2002",
+      "legal_ref": "CF art. 33",
       "confidence": "C1",
       "source_url": "",
       "note_ro": "Dintr-un exemplu de calcul, nu dintr-un text de lege; de verificat pentru situația ta.",
@@ -697,16 +697,16 @@
       "verify": false
     },
     "cet18.no_cnas": {
-      "label_ro": "Pe venitul din CET18 nu se datorează CNAS; AOAM se cumpără ca primă fixă dacă persoana nu este asigurată altfel",
-      "label_en": "No CNAS is due on CET18 income; AOAM is bought as a fixed premium if the person is not otherwise insured",
+      "label_ro": "Pe venitul declarat prin CET18 nu se datorează contribuții CNAS",
+      "label_en": "No CNAS contribution is due on income declared through CET18",
       "value": null,
       "unit": "text",
-      "legal_ref": "Legea 1593/2002",
+      "legal_ref": "temei neidentificat în sursele consultate",
       "confidence": "C1",
       "source_url": "",
-      "note_ro": "",
-      "note_en": "",
-      "verify": false
+      "note_ro": "O singură sursă; articolul de lege nu a fost văzut.",
+      "note_en": "One source; the article of law was not seen.",
+      "verify": true
     },
     "cet18.unregistered": {
       "label_ro": "Activitatea regulată fără înregistrare poate fi „desfășurare ilegală a activității de întreprinzător”; regimul antreprenorului independent a fost creat ca formă legală",
@@ -718,6 +718,42 @@
       "source_url": "",
       "note_ro": "",
       "note_en": "",
+      "verify": false
+    },
+    "aoam.reduced_group": {
+      "label_ro": "Reducerea de 80% la prima AOAM plătită până la 31 martie se aplică și fondatorilor de întreprinderi individuale, titularilor de patentă și comercianților independenți",
+      "label_en": "The 80% reduction of the AOAM premium paid by 31 March also applies to founders of individual enterprises, patent holders and independent retail traders",
+      "value": null,
+      "unit": "text",
+      "legal_ref": "Legea 1593/2002 anexa nr. 2",
+      "confidence": "C1",
+      "source_url": "radiomoldova.md p/66940; moldpres.md (comunicat CNAM, 1 ianuarie)",
+      "note_ro": "O singură sursă (comunicate CNAM pentru 2026). Dacă ești și angajat, scutirea de prima fixă nu este lămurită.",
+      "note_en": "One source (CNAM communications for 2026). Whether an employee is exempt from the fixed premium is not settled.",
+      "verify": true
+    },
+    "cet18.insured": {
+      "label_ro": "Cine este deja asigurat medical (angajat sau asigurat de stat: pensionar, student etc.) nu mai cumpără prima AOAM",
+      "label_en": "A person already medically insured (an employee, or insured by the State: pensioner, student and so on) does not buy the AOAM premium",
+      "value": null,
+      "unit": "text",
+      "legal_ref": "Legea 1593/2002",
+      "confidence": "C1",
+      "source_url": "",
+      "note_ro": "",
+      "note_en": "",
+      "verify": false
+    },
+    "cet18.aoam": {
+      "label_ro": "Prima AOAM a unei persoane fără formă înregistrată și fără altă asigurare",
+      "label_en": "AOAM premium of a person with no registered form and no other insurance",
+      "value": null,
+      "unit": "lei",
+      "legal_ref": "Legea 1593/2002 anexa nr. 2",
+      "confidence": "UNCONFIRMED",
+      "source_url": "",
+      "note_ro": "Suma nu este lămurită: prima integrală este 12.636 lei; dacă intri în categoria cu reducere și plătești până la 31 martie, prima redusă este 2.527 lei. Nu se adaugă la total.",
+      "note_en": "The amount is not settled: the full premium is 12,636 lei; if you fall in the reduced category and pay by 31 March, the reduced premium is 2,527 lei. Not added to the total.",
       "verify": false
     }
   }

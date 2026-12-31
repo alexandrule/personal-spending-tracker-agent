@@ -721,3 +721,58 @@ def test_rounding_to_bani_half_up():
     )
     # 33.33 × 0.5 = 16.665 → 16.67 deductible; the rest, 16.665 → 16.67 (each rounded half up).
     assert register.line("limited:combustibil").amount == D("16.67")
+
+
+# ------------------------------------------------- round 2 of the scoring findings
+
+
+def test_owner_withdrawal_and_personal_payment_are_in_the_journal_but_never_deducted():
+    """OMFP 170/2015 cap. V: the journal records every payment made from the activity's
+    cash or bank account, also those that are not expenses; OMFP 3254/2017 art. 5 alin. (4):
+    they do not enter the fiscal register; Cod fiscal art. 68 alin. (7) lit. a)."""
+    records = [
+        income("1", "10000"),
+        expense("2", "500", "in_afara_cheltuielilor", deductibility="none", payment="cash"),
+        expense("3", "80", "alimente", deductibility="none"),
+        expense("4", "300", "software", deductibility="full"),
+    ]
+    journal = build_journal(records, 2026)
+    paid = {row.record_id: (row.payments_cash, row.payments_bank) for row in journal.rows}
+    assert paid["2"] == (D("500.00"), D("0"))
+    assert paid["3"] == (D("0"), D("80.00"))
+    fiscal = build_fiscal_register(records, PROFILE)
+    assert fiscal.total_deductible == D("300.00")
+    assert fiscal.non_deductible == D("580.00")
+    assert fiscal.net_income == D("9700.00")
+
+
+def test_mandatory_professional_contribution_is_capped_at_five_percent_of_gross_income():
+    """Cod fiscal art. 68 alin. (5) lit. q): 5% of gross income, a different limit from the
+    4,000 euro of lit. p) for voluntary association dues."""
+    records = [
+        income("1", "10000"),
+        capped("2", "800", "contributie_profesionala", "contributie_profesionala"),
+    ]
+    fiscal = build_fiscal_register(records, PROFILE)
+    cap = next(c for c in fiscal.caps if c.key == "contributie_profesionala")
+    assert cap.cap == D("500.00")  # 5% × 10,000
+    assert (cap.deductible, cap.excess) == (D("500.00"), D("300.00"))
+    assert "art. 68 alin. (5) lit. q)" in cap.legal_ref
+
+
+def test_vat_payer_expense_enters_net_of_the_vat_taken_out_of_the_amount():
+    """OMFP 3254/2017 art. 5 alin. (6): deducted VAT is not an expense. 121 lei "cu TVA"
+    at the standard rate (Cod fiscal art. 291 alin. (1)) is an expense of 100 lei."""
+    invoiced = income("1", "12100", vat_amount=D("2100.00"))
+    records = [
+        invoiced,
+        expense("2", "121", "software", deductibility="full", vat_amount=D("21.00")),
+    ]
+    fiscal = build_fiscal_register(records, VAT_PAYER)
+    assert fiscal.gross_income == D("10000.00")
+    assert fiscal.total_deductible == D("100.00")
+    assert not [flag for flag in fiscal.flags if flag.code == "vat_unknown"]
+    # Without the VAT the amount stays whole and the register says so.
+    unknown = [invoiced, expense("2", "121", "software", deductibility="full")]
+    flags = build_fiscal_register(unknown, VAT_PAYER).flags
+    assert [flag for flag in flags if flag.code == "vat_unknown"]

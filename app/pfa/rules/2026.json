@@ -266,6 +266,22 @@
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/OMFP_170_2015.pdf",
       "note_ro": "Neplătitor de TVA: operațiunile se înregistrează la valoarea din documente, inclusiv TVA.",
       "note_en": "Non-VAT payer: operations are recorded at the value on the documents, VAT included."
+    },
+    "from_text": {
+      "legal_ref": "OMFP 3254/2017 art. 5 alin. (6); Cod fiscal art. 291 alin. (1)–(2)",
+      "confidence": "CONFIRMED",
+      "verify": false,
+      "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/OMFP_3254_2017.pdf",
+      "note_ro": "Plătitor de TVA: TVA dedusă nu este cheltuială și nu se trece în Registrul de evidență fiscală. Când mesajul spune «cu TVA» fără sumă, TVA se calculează din cota spusă sau din cota standard și trebuie verificată pe factură (cota reală și dreptul de deducere).",
+      "note_en": "VAT payer: deducted VAT is not an expense and is not recorded in the fiscal register. When the message says 'with VAT' without the amount, VAT is computed from the stated rate or the standard rate and must be checked against the invoice (actual rate and right to deduct)."
+    },
+    "unknown": {
+      "legal_ref": "OMFP 3254/2017 art. 5 alin. (6)",
+      "confidence": "CONFIRMED",
+      "verify": false,
+      "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/OMFP_3254_2017.pdf",
+      "note_ro": "Ești plătitor de TVA și mesajul nu spune TVA-ul: cheltuiala este luată deocamdată cu suma întreagă. Ca să intre suma fără TVA, șterge înregistrarea cu /anuleaza și trimite-o din nou cu TVA-ul din factură (de exemplu «din care TVA 42 lei» sau «cu TVA»).",
+      "note_en": "You are registered for VAT and the message does not give the VAT: the expense is taken at the full amount for now. To use the net amount, remove the record with /anuleaza and send it again with the VAT on the invoice (for example 'of which VAT 42 lei' or 'with VAT')."
     }
   },
   "documents": {
@@ -633,6 +649,101 @@
       "lost the invoice",
       "no paperwork",
       "no contract"
+    ],
+    "family_ro": [
+      "familie",
+      "familia",
+      "familiei",
+      "soție",
+      "soția",
+      "soției",
+      "soț",
+      "soțul",
+      "soțului",
+      "copil",
+      "copilul",
+      "copilului",
+      "copii",
+      "copiii",
+      "copiilor",
+      "fiică",
+      "fiica",
+      "fiu",
+      "fiul",
+      "părinți",
+      "părinților",
+      "mama",
+      "tata",
+      "nevastă",
+      "bărbat",
+      "partener de viață",
+      "partenera"
+    ],
+    "family_en": [
+      "family",
+      "wife",
+      "husband",
+      "kids",
+      "kid",
+      "child",
+      "children",
+      "son",
+      "daughter",
+      "parents",
+      "spouse",
+      "girlfriend",
+      "boyfriend"
+    ],
+    "vat_included_ro": [
+      "cu tva",
+      "tva inclus",
+      "tva inclusă",
+      "inclusiv tva",
+      "cu tot cu tva",
+      "incl tva",
+      "tva incl",
+      "include tva",
+      "conține tva"
+    ],
+    "vat_included_en": [
+      "with vat",
+      "vat included",
+      "including vat",
+      "incl vat",
+      "vat incl",
+      "inc vat",
+      "vat inclusive",
+      "inclusive of vat"
+    ],
+    "vat_extra_ro": [
+      "plus tva",
+      "fără tva",
+      "fara tva",
+      "exclusiv tva",
+      "net de tva"
+    ],
+    "vat_extra_en": [
+      "plus vat",
+      "without vat",
+      "excluding vat",
+      "excl vat",
+      "ex vat",
+      "net of vat",
+      "before vat"
+    ],
+    "no_vat_ro": [
+      "neplătitor de tva",
+      "neplatitor de tva",
+      "fără drept de deducere",
+      "scutit de tva",
+      "nu are tva",
+      "furnizor neplătitor"
+    ],
+    "no_vat_en": [
+      "not vat registered",
+      "no vat",
+      "vat exempt",
+      "non-vat"
     ]
   },
   "categories": [
@@ -1652,7 +1763,8 @@
       "confidence": "CONFIRMED",
       "verify": false,
       "note_ro": "Doar pentru titular, în limita echivalentului în lei a 400 euro pe an. CASS obligatorie nu este cheltuială în registru.",
-      "note_en": "For the taxpayer only, up to the lei equivalent of 400 euro a year. Mandatory CASS is not a register expense."
+      "note_en": "For the taxpayer only, up to the lei equivalent of 400 euro a year. Mandatory CASS is not a register expense.",
+      "own_use_capped": true
     },
     {
       "key": "pensie_facultativa",
@@ -1684,7 +1796,8 @@
       "confidence": "CONFIRMED",
       "verify": false,
       "note_ro": "În limita echivalentului în lei a 400 euro pe an.",
-      "note_en": "Up to the lei equivalent of 400 euro a year."
+      "note_en": "Up to the lei equivalent of 400 euro a year.",
+      "own_use_capped": true
     },
     {
       "key": "pensie_ocupationala",
@@ -1709,7 +1822,8 @@
       "confidence": "CONFIRMED",
       "verify": false,
       "note_ro": "În limita echivalentului în lei a 400 euro pe an, pentru contribuțiile plătite începând cu 1 martie 2026.",
-      "note_en": "Within the lei equivalent of 400 euro a year, for contributions paid from 1 March 2026."
+      "note_en": "Within the lei equivalent of 400 euro a year, for contributions paid from 1 March 2026.",
+      "own_use_capped": true
     },
     {
       "key": "pepp",
@@ -1734,7 +1848,8 @@
       "confidence": "CONFIRMED",
       "verify": false,
       "note_ro": "În limita echivalentului în lei a 400 euro pe an, pentru contribuțiile plătite începând cu 1 martie 2026.",
-      "note_en": "Within the lei equivalent of 400 euro a year, for contributions paid from 1 March 2026."
+      "note_en": "Within the lei equivalent of 400 euro a year, for contributions paid from 1 March 2026.",
+      "own_use_capped": true
     },
     {
       "key": "etf",
@@ -1760,7 +1875,8 @@
       "confidence": "CONFIRMED",
       "verify": false,
       "note_ro": "În limita echivalentului în lei a 400 euro pe an, fără costurile tranzacției, pentru achiziții prin intermediarii de la art. 96¹, plătite și decontate începând cu 1 martie 2026.",
-      "note_en": "Within the lei equivalent of 400 euro a year, excluding transaction costs, for purchases through art. 96¹ intermediaries, paid and settled from 1 March 2026."
+      "note_en": "Within the lei equivalent of 400 euro a year, excluding transaction costs, for purchases through art. 96¹ intermediaries, paid and settled from 1 March 2026.",
+      "own_use_capped": true
     },
     {
       "key": "abonament_sportiv",
@@ -1782,20 +1898,62 @@
         "7card",
         "abonament sportiv",
         "abonament înot",
-        "stay fit"
+        "stay fit",
+        "abonament la sală",
+        "sală de sport",
+        "sala de sport",
+        "sală sport",
+        "sală forță",
+        "abonament fitness",
+        "abonament sport",
+        "abonament piscină",
+        "abonament bazin",
+        "bazin de înot",
+        "înot",
+        "piscină",
+        "abonament tenis",
+        "teren de tenis",
+        "tenis",
+        "pilates",
+        "yoga",
+        "crossfit",
+        "aerobic",
+        "club sportiv",
+        "bază sportivă",
+        "centru sportiv",
+        "abonament gym",
+        "squash",
+        "kangoo",
+        "zumba",
+        "arte marțiale",
+        "abonament la înot"
       ],
       "keywords_en": [
         "gym membership",
         "gym",
         "fitness membership",
-        "sports membership"
+        "sports membership",
+        "fitness",
+        "swimming pool",
+        "swimming",
+        "pool membership",
+        "sports club",
+        "yoga",
+        "pilates",
+        "tennis",
+        "crossfit",
+        "health club",
+        "sports subscription",
+        "gym subscription",
+        "fitness subscription"
       ],
       "legal_ref": "Cod fiscal art. 68 alin. (5) lit. r)",
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
       "confidence": "CONFIRMED",
       "verify": false,
-      "note_ro": "Doar pentru titular, în limita echivalentului în lei a 100 euro pe an.",
-      "note_en": "For the taxpayer only, up to the lei equivalent of 100 euro a year."
+      "note_ro": "Abonamentul sportiv al titularului (furnizori cu cod CAEN 9311, 9312 sau 9313): în limita echivalentului în lei a 100 euro pe an de persoană. Este deductibil deși este plătit în scop personal.",
+      "note_en": "The taxpayer's own sports membership (providers with CAEN code 9311, 9312 or 9313): up to the lei equivalent of 100 euro a year per person. It is deductible although paid for a personal purpose.",
+      "own_use_capped": true
     },
     {
       "key": "cotizatii_profesionale",
@@ -1823,8 +1981,59 @@
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
       "confidence": "CONFIRMED",
       "verify": false,
-      "note_ro": "În limita echivalentului în lei a 4.000 euro pe an.",
-      "note_en": "Up to the lei equivalent of 4,000 euro a year."
+      "note_ro": "Cotizații plătite la asociații profesionale (voluntare): în limita echivalentului în lei a 4.000 euro pe an. Contribuția obligatorie către organismul profesional are altă limită (5% din venitul brut).",
+      "note_en": "Dues paid to (voluntary) professional associations: up to the lei equivalent of 4,000 euro a year. The mandatory contribution to a professional body has a different limit (5% of gross income).",
+      "variant": {
+        "category": "contributie_profesionala",
+        "other_words_ro": [
+          "obligatoriu",
+          "obligatorie",
+          "obligatorii",
+          "prin lege",
+          "potrivit legii",
+          "organism profesional",
+          "organizație profesională",
+          "corp profesional",
+          "ordin profesional",
+          "colegiu",
+          "colegiul",
+          "ordinul",
+          "barou",
+          "baroul"
+        ],
+        "other_words_en": [
+          "mandatory",
+          "compulsory",
+          "required by law",
+          "professional body",
+          "statutory body",
+          "bar association"
+        ],
+        "this_words_ro": [
+          "asociație",
+          "asociația",
+          "asociații",
+          "asociației",
+          "voluntar",
+          "voluntară",
+          "club",
+          "ong",
+          "patronat",
+          "patronală"
+        ],
+        "this_words_en": [
+          "association",
+          "voluntary",
+          "club",
+          "society"
+        ],
+        "question_ro": "Cotizația este obligatorie prin lege, către organismul profesional din care faci parte (se deduce în limita a 5% din venitul brut), sau este către o asociație profesională la care ai aderat voluntar (limita de 4.000 euro pe an)?",
+        "question_en": "Are these dues mandatory by law, to the professional body you belong to (deductible up to 5% of gross income), or dues to a professional association you joined voluntarily (limit of 4,000 euro a year)?",
+        "other_ro": "Obligatorie prin lege",
+        "other_en": "Mandatory by law",
+        "this_ro": "Asociație voluntară",
+        "this_en": "Voluntary association"
+      }
     },
     {
       "key": "contributie_profesionala",
@@ -1844,19 +2053,51 @@
         "ordinul arhitecților",
         "cafr",
         "colegiul psihologilor",
-        "uniunea notarilor"
+        "uniunea notarilor",
+        "cotizație obligatorie",
+        "cotizații obligatorii",
+        "contribuție obligatorie",
+        "contribuții obligatorii",
+        "cotizație ceccar",
+        "cotizație barou",
+        "uniunea națională a barourilor",
+        "unbr",
+        "colegiul medicilor stomatologi",
+        "colegiul farmaciștilor",
+        "colegiul medicilor veterinari",
+        "ordinul asistenților medicali",
+        "oamgmamr",
+        "anevar",
+        "camera consultanților fiscali",
+        "camera auditorilor financiari",
+        "corpul experților contabili",
+        "uniunea națională a notarilor",
+        "ordinul arhitecților din românia",
+        "oar",
+        "colegiul fizioterapeuților",
+        "ordinul geodezilor",
+        "camera notarilor",
+        "colegiul consilierilor juridici",
+        "uniunea executorilor judecătorești"
       ],
       "keywords_en": [
         "professional body fee",
         "bar association fee",
-        "mandatory professional contribution"
+        "mandatory professional contribution",
+        "mandatory dues",
+        "compulsory dues",
+        "mandatory contribution",
+        "bar association dues",
+        "chamber of auditors",
+        "chamber of tax consultants"
       ],
       "legal_ref": "Cod fiscal art. 68 alin. (5) lit. q)",
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
       "confidence": "CONFIRMED",
       "verify": false,
-      "note_ro": "În limita a 5% din venitul brut realizat.",
-      "note_en": "Up to 5% of gross income."
+      "note_ro": "Contribuțiile profesionale obligatorii datorate, potrivit legii, organizației profesionale din care faci parte: în limita a 5% din venitul brut realizat.",
+      "note_en": "Mandatory professional contributions owed, by law, to the professional body you belong to: up to 5% of gross income.",
+      "priority": true
     },
     {
       "key": "cheltuieli_sociale",
@@ -2497,7 +2738,24 @@
         "rată la bancă",
         "rată bancă",
         "rată ipotecă",
-        "rată împrumut"
+        "rată împrumut",
+        "retragere personală",
+        "retrageri personale",
+        "retras",
+        "am retras",
+        "am scos bani",
+        "scos bani",
+        "scos din cont",
+        "scos din casă",
+        "bani pentru mine",
+        "bani scoși",
+        "transfer în contul personal",
+        "transfer în contul meu",
+        "virat în contul personal",
+        "mutat în contul personal",
+        "retragere titular",
+        "retragerea titularului",
+        "plată personală din contul pfa"
       ],
       "keywords_en": [
         "withdrawal",
@@ -2509,14 +2767,24 @@
         "transfer to personal account",
         "loan instalment",
         "loan installment",
-        "mortgage payment"
+        "mortgage payment",
+        "personal withdrawal",
+        "owner withdrawal",
+        "took money out",
+        "took out cash",
+        "drew money",
+        "money for myself",
+        "transferred to my personal account",
+        "moved to my personal account",
+        "owner's draw"
       ],
       "legal_ref": "Cod fiscal art. 68 alin. (7) lit. g), alin. (3) lit. a)–b); OMFP 170/2015 cap. V",
       "source_url": "https://static.anaf.ro/static/10/Anaf/legislatie/Cod_fiscal_norme_2023.htm",
       "confidence": "CONFIRMED",
       "verify": false,
       "note_ro": "Se trece în Registrul-jurnal, dar nu este cheltuială deductibilă (retragerile titularului și ratele de credit nu se deduc).",
-      "note_en": "Recorded in the journal but not a deductible expense (owner withdrawals and loan principal are not deducted)."
+      "note_en": "Recorded in the journal but not a deductible expense (owner withdrawals and loan principal are not deducted).",
+      "journal_only": true
     },
     {
       "key": "leasing",

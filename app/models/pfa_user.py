@@ -32,6 +32,9 @@ class PfaUser(Base):
     # Finer facts behind has_other_insurance; NULL / false until the user is asked.
     salary_at_least_6_min_wages: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     pensioner: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Moldova (CET18): the personal exemption was already used at a workplace this year.
+    # NULL until the user is asked. Read only by Moldova's rules.
+    exemption_used_at_work: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # Fiscal losses of earlier years still available, in the book currency.
     carried_losses: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), nullable=False, default=Decimal(0)

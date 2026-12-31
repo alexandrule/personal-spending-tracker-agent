@@ -41,13 +41,15 @@ REGIME_TABLE: tuple[tuple[str, str, str, str, str], ...] = (
         "Entrepreneur's patent",
         (
             "Regim: patentă (Legea nr. 93/1998). Taxa patentei și limita vânzărilor nu apar în "
-            "sursele mele, deci nu le calculez: îți arăt contribuția fixă CNAS și termenele "
-            "(/scadente) și țin evidența încasărilor și a plăților."
+            "sursele mele, deci nu le calculez: îți arăt contribuția fixă CNAS, prima AOAM și "
+            "termenele (/scadente) și țin evidența încasărilor și a plăților. Trece plata "
+            "patentei ca „patenta luna martie 600 lei chitanță”."
         ),
         (
             "Regime: patent (Law 93/1998). The patent fee and the sales limit are not in my "
             "sources, so they are not computed: you get the fixed social contribution, the "
-            "dates (/scadente) and a record of receipts and payments."
+            "medical premium, the dates (/scadente) and a record of receipts and payments. "
+            'File a patent payment as "patenta luna martie 600 lei chitanță".'
         ),
     ),
     (
@@ -56,7 +58,7 @@ REGIME_TABLE: tuple[tuple[str, str, str, str, str], ...] = (
         "Individual entrepreneur (Î.I.)",
         (
             "Regim: 12% din venit minus cheltuielile cu document, după scutirea personală, plus "
-            "sumele fixe CNAS și AOAM. Limitele de deductibilitate nu apar în sursele mele: scad "
+            "sumele fixe CNAS și AOAM (redusă dacă o plătești până la 31 martie). Limitele de deductibilitate nu apar în sursele mele: scad "
             "cheltuielile cu document la valoarea integrală și le marchez „de verificat”."
         ),
         (
@@ -85,9 +87,19 @@ LABELS = {key: (ro, en) for key, ro, en, _, _ in REGIME_TABLE}
 LABELS["unknown"] = ("regim nesetat", "regime not set")
 
 # Extra sign-up questions per regime: only the ones that change a figure.
-#   patenta: pensioners and persons with disabilities are exempt from the fixed CNAS.
-#   cet18:   an employee is already insured and uses the exemption at the employer.
-FOLLOW_UP = {"patenta": ("pensioner",), "cet18": ("employee",)}
+#   patenta, activ_indep: pensioners and persons with disabilities are exempt from the
+#            fixed CNAS contribution.
+#   cet18:   two separate facts. "insured": already medically insured (an employee, or
+#            insured by the State), so no AOAM premium. "exemption": the personal exemption
+#            was already used at a workplace, so it is not applied again.
+FOLLOW_UP = {
+    "patenta": ("pensioner",),
+    "activ_indep": ("pensioner",),
+    "cet18": ("insured", "exemption"),
+}
+# Regimes where an expense does not change the tax: after sign-up the bot invites the
+# first income, not the first expense.
+INCOME_FIRST = ("antreprenor", "activ_indep", "patenta", "cet18")
 
 REGIME_QUESTION_RO = "Sub ce formă lucrezi?"
 REGIME_QUESTION_EN = "Under which form do you work?"
@@ -121,11 +133,8 @@ REGIME_HELP_EN = (
     "with /regim."
 )
 
-FX_NOTE_RO = (
-    "Curs oficial BNM din ziua operațiunii. Temei: CF art. 21 alin. (4) [UNCONFIRMED] "
-    "⚠ de verificat"
-)
+FX_NOTE_RO = "Curs oficial BNM din ziua operațiunii. Temei: CF art. 21 alin. (4) ⚠ de verificat"
 FX_NOTE_EN = (
     "BNM official rate of the day of the operation. Basis: CF art. 21 alin. (4) "
-    "[UNCONFIRMED] ⚠ to be checked (de verificat)"
+    "⚠ to be checked (de verificat)"
 )

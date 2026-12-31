@@ -218,6 +218,12 @@ def treatment_info(treatment: Treatment) -> dict[str, Any]:
         "review": bool(treatment.needs_review),
         # The user said there is no document for it ("fără factură", "no receipt").
         "no_document": bool(getattr(treatment, "no_document", False)),
+        # Short lines the country's rules want under the record (VAT taken out, a personal
+        # payment made from the business's money...).
+        "notes": {
+            "ro": list(getattr(treatment, "reply_notes_ro", ())),
+            "en": list(getattr(treatment, "reply_notes_en", ())),
+        },
     }
 
 
@@ -402,6 +408,7 @@ class PfaBotService:
             country=user.country,
             regime=user.regime,
             salary_at_least_6_min_wages=user.salary_at_least_6_min_wages,
+            exemption_used_at_work=user.exemption_used_at_work,
             pensioner=user.pensioner,
             carried_losses=user.carried_losses or Decimal(0),
         )
@@ -969,6 +976,10 @@ class PfaBotService:
             # "n-am factură": the word names the missing document, not one that exists.
             record.doc_type = "other"
             record.doc_number = ""
+        # VAT payer: the VAT the rules took out of an amount stated "cu TVA".
+        vat = getattr(treatment, "vat_amount", None)
+        if vat is not None and record.vat_amount is None:
+            record.vat_amount = vat
         state["info"] = treatment_info(treatment)
 
     # ------------------------------------------------------------------ entries
@@ -1310,6 +1321,9 @@ class PfaBotService:
         text = f"{line}\n   {' · '.join(basis)}" if basis else line
         if info.get("no_document"):
             text += f"\n   {t(lang, 'no_document_note')}"
+        notes = info.get("notes") or {}
+        for note in notes.get(lang) or notes.get("ro") or []:
+            text += f"\n   {note}"
         if record.original_amount is not None and record.fx_rate is not None:
             # The country's conversion rule and its reference (empty for most countries).
             country = self._country(user)

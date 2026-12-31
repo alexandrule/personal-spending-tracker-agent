@@ -165,7 +165,7 @@ async def test_from_start_to_exported_registers_with_the_real_core(
 
     # --- sign-up: /start, the country (Romania and Moldova are registered) and three taps
     await chat.say("/start")
-    assert "1/4 · În ce țară îți desfășori activitatea?" in chat.last_reply()
+    assert "1 · În ce țară îți desfășori activitatea?" in chat.last_reply()
     await chat.tap("ob:country:RO", "România")
     assert chat.last_reply() == "2/4 · Cum este impozitat PFA-ul tău?"
     await chat.tap("ob:regime:sistem_real", "Sistem real")
@@ -236,7 +236,7 @@ async def test_from_start_to_exported_registers_with_the_real_core(
         image = render_receipt(LIDL, angle=1.0, blur=0.6)
     response = await chat.photo(image, f"[photo of a LIDL receipt, read by: {receipt_reader}]")
     # Whatever the bot asks about the receipt, the user answers with one tap each time:
-    # "yes, file it" when the reader was unsure, then "Nu trece în registru": groceries are
+    # "yes, file it" when the reader was unsure, then "paid from my own money": groceries are
     # personal spending, which is not an operation of the business and is not filed.
     for _ in range(3):
         if response.action != "question":
@@ -248,8 +248,14 @@ async def test_from_start_to_exported_registers_with_the_real_core(
         else:
             assert "Pare o cheltuială personală" in chat.last_reply()
             labels = [b["text"] for b in bot.telegram.last_buttons(ANA)]
-            assert labels == ["E pentru activitate", "Nu trece în registru"]
-            response = await chat.tap(f"rc:{receipt.seq}:c1", "Nu trece în registru")
+            assert labels == [
+                "E pentru activitate",
+                "Personală, plătită din banii PFA",
+                "Personală, plătită din bani personali",
+            ]
+            response = await chat.tap(
+                f"rc:{receipt.seq}:c2", "Personală, plătită din bani personali"
+            )
     assert response.action == "personal_not_filed"
     assert "Nu am trecut-o în registru" in chat.last_reply()
     receipt = records()[-1]
@@ -476,3 +482,124 @@ async def test_rules_reach_the_user_through_the_bot_with_the_real_core(
     assert response.action == "profile_saved"
     await chat.say("/registru")
     assert "CAS (pensie): 0,00 lei (nu se datorează: pensionar)" in chat.last_reply()
+
+
+async def test_business_money_used_personally_stays_in_the_journal_with_the_real_core(
+    db_session: Session, tmp_path: Path, real_core: tuple[PfaCore, str]
+) -> None:
+    """Round 2 of the scoring: owner withdrawals and personal payments from the PFA's money
+    are journal payments that are never deducted (OMFP 170/2015 cap. V; Cod fiscal art. 68
+    alin. (7) lit. a)); "for the activity" keeps the category's rules; mandatory dues, the
+    sports membership and VAT for a VAT payer."""
+    core, _ = real_core
+    bot = Bot(db_session, tmp_path / "pfa", core=core)
+    bot.now = NOW
+    chat = Conversation(bot)
+
+    def records() -> list[PfaRecord]:
+        return list(db_session.scalars(select(PfaRecord).order_by(PfaRecord.seq)))
+
+    def buttons() -> list[str]:
+        return [b["text"] for b in bot.telegram.last_buttons(ANA)]
+
+    await chat.say("/start")
+    await chat.tap("ob:country:RO", "România")
+    await chat.tap("ob:regime:sistem_real", "Sistem real")
+    await chat.tap("ob:vat:0", "Nu (TVA)")
+    await chat.tap("ob:insurance:none", "Nu")
+    await chat.say("încasat 50000 lei factura 1 prin bancă")
+
+    # An explicit owner withdrawal: filed as non-deductible, no question.
+    response = await chat.say("am scos 500 lei din cont pentru mine")
+    assert response.action == "saved"
+    withdrawal = records()[-1]
+    assert (withdrawal.status, withdrawal.category, withdrawal.deductibility) == (
+        "active",
+        "in_afara_cheltuielilor",
+        "none",
+    )
+
+    # Groceries paid with the PFA's card: personal, but the money left the business.
+    response = await chat.say("cumpărături Lidl 80 lei bon 3 card")
+    assert response.action == "question"
+    groceries = records()[-1]
+    assert buttons()[:3] == [
+        "E pentru activitate",
+        "Personală, plătită din banii PFA",
+        "Personală, plătită din bani personali",
+    ]
+    response = await chat.tap(f"rc:{groceries.seq}:c1", "Personală, plătită din banii PFA")
+    assert response.action == "saved"
+    groceries = records()[-1]
+    assert (groceries.status, groceries.deductibility) == ("active", "none")
+    assert "nedeductibil" in chat.last_reply() and "Registrul-jurnal" in chat.last_reply()
+
+    # A car cost that "looks personal": "for the activity" is not 100%: the vehicle question
+    # follows, and mixed use gives 50% (art. 68 alin. (7) lit. k)).
+    response = await chat.say("RCA mașină personală 900 lei factura 4 card")
+    assert response.action == "question"
+    car = records()[-1]
+    response = await chat.tap(f"rc:{car.seq}:c0", "E pentru activitate")
+    assert response.action == "question"
+    assert "Mașina este folosită exclusiv" in chat.last_reply()
+    assert records()[-1].status == "pending"
+    response = await chat.tap(f"rc:{car.seq}:mixed", "Uz mixt")
+    assert response.action == "saved"
+    assert (records()[-1].deductibility, records()[-1].share) == ("limited", D("0.5000"))
+
+    # "Personal" to a category question, then "from my own money": not filed.
+    response = await chat.say("benzină 200 lei bon 5 card")
+    fuel = records()[-1]
+    response = await chat.tap(f"rc:{fuel.seq}:personal", "Personal")
+    assert response.action == "question"
+    assert buttons()[:2] == [
+        "Personală, plătită din banii PFA",
+        "Personală, plătită din bani personali",
+    ]
+    response = await chat.tap(f"rc:{fuel.seq}:c1", "Personală, plătită din bani personali")
+    assert response.action == "personal_not_filed"
+    assert records()[-1].status == "deleted"
+
+    # Mandatory dues to a professional body: 5% of gross income, not the 4,000 euro cap.
+    response = await chat.say("cotizație CECCAR 300 lei chitanță 6 card")
+    assert response.action == "saved"
+    assert records()[-1].cap_key == "contributie_profesionala"
+    # Dues that say neither: one tap.
+    response = await chat.say("cotizație anuală 250 lei chitanță 7 card")
+    assert response.action == "question"
+    dues = records()[-1]
+    assert buttons()[:2] == ["Obligatorie prin lege", "Asociație voluntară"]
+    response = await chat.tap(f"rc:{dues.seq}:c1", "Asociație voluntară")
+    assert response.action == "saved"
+    assert records()[-1].cap_key == "cotizatii_profesionale"
+
+    # The taxpayer's sports membership goes to its cap although it is "personal".
+    response = await chat.say("abonament sală 200 lei bon 8 card, personal")
+    assert response.action == "saved"
+    assert records()[-1].cap_key == "abonament_sportiv"
+
+    # The journal has the withdrawal and the personal payment; the fiscal register does not
+    # deduct them.
+    country = core.country("RO")
+    user = db_session.scalar(select(PfaUser))
+    profile = bot.service._profile(user, 2026)
+    active = [to_core_record(r) for r in records() if r.status == "active"]
+    journal = country.build_journal(active, 2026)
+    paid = {row.record_id: row.payments_bank for row in journal.rows}
+    assert paid[str(withdrawal.seq)] == D("500.00") and paid[str(groceries.seq)] == D("80.00")
+    assert str(fuel.seq) not in paid
+    fiscal = country.build_fiscal_register(active, profile)
+    assert fiscal.non_deductible >= D("580")
+
+    # A VAT payer: "cu TVA" takes the VAT out at the standard rate and says so.
+    await chat.say("/profil")
+    await chat.tap("pf:vat:1", "TVA: sunt plătitor")
+    response = await chat.say("hosting 121 lei factura 20 card cu TVA")
+    assert response.action == "saved"
+    hosting = records()[-1]
+    assert (hosting.amount, hosting.vat_amount) == (D("121.00"), D("21.00"))
+    reply = chat.last_reply()
+    assert "TVA 21,00 lei" in reply and "100,00 lei" in reply and "⚠ de verificat" in reply
+    response = await chat.say("domeniu 60 lei factura 21 card")
+    assert records()[-1].vat_amount is None
+    assert "plătitor de TVA" in chat.last_reply() and "⚠ de verificat" in chat.last_reply()

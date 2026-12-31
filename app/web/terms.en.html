@@ -37,12 +37,14 @@
   <ul>
     <li>The bot keeps your registers from what you send it. It is not an accountant and it does not file tax returns.</li>
     <li>14 days free, then 49 lei a month.</li>
+    <li>In the Republic of Moldova: 14 days free, then {{price_stars}} Telegram Stars a month.</li>
     <li>You can leave at any time and take your data with you.</li>
   </ul>
 </div>
 
 <h2>1. Who we are</h2>
 <p>The {{product_name}} service is provided by <mark class="ph">[CONTROLLER NAME]</mark>, <mark class="ph">[LEGAL FORM AND TAX ID]</mark>, with its registered address at <mark class="ph">[CONTROLLER ADDRESS]</mark>. You can write to us at <mark class="ph">[CONTACT E-MAIL]</mark>.</p>
+<p>The service is offered to users in Romania and in the Republic of Moldova. On the page for the Republic of Moldova, the bot appears under the name "{{product_name_md}}".</p>
 <p>By using the bot you accept these terms. If you do not agree with them, please do not use it.</p>
 
 <h2>2. What the service does</h2>
@@ -63,7 +65,7 @@
 <p>You are responsible for the data you send to the bot and for the returns you file. The bot is not an archive: keep your original invoices and receipts, as the law requires.</p>
 
 <h2>4. Who can use it</h2>
-<p>The service is for people aged 18 or over who carry out an independent activity in Romania that is taxed on real income (<span lang="ro">sistem real</span>), for example as a PFA. You need a Telegram account.</p>
+<p>The service is for people aged 18 or over who carry out an independent activity in Romania that is taxed on real income (<span lang="ro">sistem real</span>), for example as a PFA. It can also be used by people aged 18 or over who work in the Republic of Moldova as an independent entrepreneur (<span lang="ro">antreprenor independent</span>), in independent activity, under a patent, as an individual entrepreneur, or with no registered form. You need a Telegram account.</p>
 
 <h2>5. Free trial and price</h2>
 <ul>
@@ -101,14 +103,25 @@
 <h2>12. Governing law</h2>
 <p>These terms are governed by Romanian law. Disputes we cannot settle together go to the competent courts in Romania.</p>
 
-<h2>13. Contact</h2>
+<h2>13. Users in the Republic of Moldova</h2>
+{{md_draft_notice}}
+<p>For users in the Republic of Moldova, the terms above apply together with the rules here.</p>
+<ul>
+  <li><strong>What the service does.</strong> It keeps a journal of receipts and payments from what you send it. The journal is a working record, not an official form. Amounts in foreign currency are converted to Moldovan lei at the official rate of the National Bank of Moldova. <span class="cmd">/registru</span> shows an estimate for the form of activity you chose, and <span class="cmd">/scadente</span> shows the dates.</li>
+  <li><strong>What it does not do.</strong> It does not file any return or pay anything for you. For an independent entrepreneur, the State Tax Service (SFS) computes the tax: the amount on its payment notice is the one that counts. Rules marked "to be checked" (<span lang="ro">de verificat</span>) are not confirmed yet, and figures the bot does not have are used in no computation. Check the estimate before you pay or file a return.</li>
+  <li><strong>The price.</strong> The first 14 days are free. After that, the plan is paid in Telegram Stars: {{price_stars}} Stars a month. The price in section 5 is in Romanian lei and is for users in Romania.</li>
+  <li><strong>Governing law.</strong> If you use the service as a consumer, section 12 does not take away the protection given to you by the mandatory rules of the law of the Republic of Moldova.</li>
+</ul>
+
+<h2>14. Contact</h2>
 <p><mark class="ph">[CONTROLLER NAME]</mark>, <mark class="ph">[CONTROLLER ADDRESS]</mark>, <mark class="ph">[CONTACT E-MAIL]</mark>.</p>
 </main>
 
 <footer class="wrap foot">
-  <p>{{product_name}} is a Telegram bot that keeps the books of Romanian freelancers taxed on real income. It does not replace an accountant or a tax adviser.</p>
+  <p>{{product_name}} is a Telegram bot that keeps the books of freelancers in Romania and in the Republic of Moldova. It does not replace an accountant or a tax adviser.</p>
   <nav aria-label="Legal">
     <a href="/en">Back to the home page</a>
+    <a href="/md/en">The page for the Republic of Moldova</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
   </nav>

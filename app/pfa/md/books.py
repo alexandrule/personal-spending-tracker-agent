@@ -7,11 +7,17 @@ Regimes (keys stored in ``Profile.regime``):
 - ``activ_indep``  activitate independentă, cap. 10^2 (retail trade): 1% of income with a
   yearly minimum.
 - ``patenta``      patenta de întreprinzător (Legea 93/1998): the fee table is not in the
-  notes, so only the fixed social contribution is shown.
+  notes, so the total is partial: fees the user recorded, the fixed social contribution
+  and the reduced medical premium.
 - ``ii``           întreprinzător individual: 12% of income minus documented expenses, after
-  the personal exemption, plus the fixed social and medical amounts.
+  the personal exemption, plus the fixed social amount and the medical premium (reduced
+  if paid by 31 March).
 - ``cet18``        an individual with no registered form who declares through CET18: 12%
-  after the personal exemption.
+  after the personal exemption, unless it was already used at a workplace; no medical
+  premium for a person already insured, and an unsettled one otherwise.
+
+The personal exemption is not given from the taxable-income cap in the rules. A total that
+leaves out or assumes something is partial and names it (``MdTaxes.missing_ro/en``).
 
 Every figure carries the legal reference and confidence of the rule it comes from
 (``app/pfa/md/rules/<year>.json``). A rule whose value is null gives a figure with
@@ -161,6 +167,9 @@ class MdTaxes:
     ceiling_used: Decimal | None = None  # share of the ceiling used, 0..
     country: str = "MD"
     currency: str = "MDL"
+    # What a partial total leaves out or assumes, named for the user on the total line.
+    missing_ro: tuple[str, ...] = ()
+    missing_en: tuple[str, ...] = ()
 
     def figure(self, key: str) -> Figure | None:
         return next((f for f in self.figures if f.key == key), None)
@@ -175,7 +184,9 @@ class MdTaxes:
 
 
 def _cite(rule: Rule) -> str:
-    return f"{rule.legal_ref} [{rule.confidence}]"
+    """The legal reference as the user reads it. Confidence stays in the data: texts show
+    only "de verificat" when a rule is not confirmed."""
+    return rule.legal_ref
 
 
 def _rules(year: int) -> MdRules | None:
@@ -525,7 +536,7 @@ def estimate_taxes(book: MdBook, profile: Profile) -> MdTaxes:
     if regime == "antreprenor":
         return _antreprenor(book, rules)
     if regime == "activ_indep":
-        return _activ_indep(book, rules)
+        return _activ_indep(book, rules, profile)
     if regime == "patenta":
         return _patenta(book, rules, profile)
     if regime == "ii":
@@ -549,6 +560,70 @@ def estimate_taxes(book: MdBook, profile: Profile) -> MdTaxes:
 
 def _total(figures: Sequence[Figure]) -> Decimal:
     return sum((f.amount for f in figures if f.in_total and f.amount is not None), ZERO)
+
+
+class _Missing:
+    """What the total of a regime leaves out or assumes, in both languages."""
+
+    def __init__(self) -> None:
+        self.ro: list[str] = []
+        self.en: list[str] = []
+
+    def add(self, ro: str, en: str) -> None:
+        self.ro.append(ro)
+        self.en.append(en)
+
+    def __bool__(self) -> bool:
+        return bool(self.ro)
+
+
+def _reduced_aoam(
+    rules: MdRules, amount_rule: Rule, why: Rule, missing: _Missing
+) -> tuple[list[Figure], list[Note]]:
+    """The fixed AOAM premium of a person in the reduced group: the reduced amount if paid
+    by 31 March (counted in the total, and the total says so), the full one after."""
+    full = rules.rule("aoam.full")
+    reduced = amount_rule.number
+    figures = [
+        _fig(
+            "aoam",
+            amount_rule,
+            reduced,
+            in_total=True,
+            needs_review=True,
+            label_ro="Prima AOAM redusă, dacă plătești până la 31 martie",
+            label_en="Reduced AOAM premium, if you pay by 31 March",
+            note_ro=amount_rule.note_ro,
+            note_en=amount_rule.note_en,
+        ),
+        _fig(
+            "aoam_full",
+            full,
+            full.number,
+            label_ro="Prima AOAM integrală, dacă plătești după 31 martie",
+            label_en="Full AOAM premium, if you pay after 31 March",
+            needs_review=full.needs_review or why.needs_review,
+        ),
+    ]
+    notes = [
+        Note(
+            "aoam_group",
+            f"{why.label_ro}. {why.note_ro}".strip(),
+            f"{why.label_en}. {why.note_en}".strip(),
+            _cite(why),
+            why.needs_review,
+        )
+    ]
+    if reduced is None:
+        missing.add("prima AOAM (sumă neconfirmată)", "the AOAM premium (amount not confirmed)")
+    elif full.number is not None:
+        more = full.number - reduced
+        missing.add(
+            f"diferența de {_lei(more)} lei până la prima AOAM integrală, dacă plătești după "
+            "31 martie",
+            f"the {_lei_en(more)} MDL up to the full AOAM premium, if you pay after 31 March",
+        )
+    return figures, notes
 
 
 def _antreprenor(book: MdBook, rules: MdRules) -> MdTaxes:
@@ -676,8 +751,8 @@ def _antreprenor(book: MdBook, rules: MdRules) -> MdTaxes:
     notes.append(
         Note(
             "sfs_notice",
-            "Estimare: impozitul îl calculează SFS din datele băncii și ale casei de marcat "
-            "și îl comunică prin avizul de plată. Suma din aviz este cea care contează; "
+            "Estimare: impozitul îl calculează SFS din datele băncii și ale echipamentului "
+            "de casă și control și îl comunică prin avizul de plată. Suma din aviz este cea care contează; "
             "împărțirea pe luni de aici este a mea.",
             "An estimate: the tax service computes the tax from bank and cash-register data "
             "and sends it in the payment notice. The amount on the notice is the one that "
@@ -700,21 +775,29 @@ def _antreprenor(book: MdBook, rules: MdRules) -> MdTaxes:
             )
         )
     notes += _expense_note(book, _cite(base)) + _fx_note(rules, book)
+    missing_ro = ["diferența AOAM până la prima fixă (sumă neconfirmată)"]
+    missing_en = ["the AOAM top-up to the fixed premium (amount not confirmed)"]
+    if not limits_known:
+        missing_ro.append("partea peste plafon (plafon și cotă neconfirmate)")
+        missing_en.append("the part above the ceiling (ceiling and rate not confirmed)")
     return MdTaxes(
         year,
         "antreprenor",
         tuple(figures),
         tuple(months),
         tax_ytd,
-        False,
+        True,
         tuple(notes),
         ceiling=ceiling,
         ceiling_used=used,
+        missing_ro=tuple(missing_ro),
+        missing_en=tuple(missing_en),
     )
 
 
-def _activ_indep(book: MdBook, rules: MdRules) -> MdTaxes:
+def _activ_indep(book: MdBook, rules: MdRules, profile: Profile) -> MdTaxes:
     year, gross = book.year, book.gross_income
+    missing = _Missing()
     rate_rule, min_rule = rules.rule("activ_indep.rate"), rules.rule("activ_indep.minimum")
     ceiling_rule = rules.rule("activ_indep.ceiling")
     notes: list[Note] = []
@@ -729,10 +812,9 @@ def _activ_indep(book: MdBook, rules: MdRules) -> MdTaxes:
             note_en="",
         )
     ]
-    partial = False
     rate, minimum = rate_rule.number, min_rule.number
     if rate is None or minimum is None:
-        partial = True
+        missing.add("impozitul (cotă neconfirmată)", "the tax (rate not confirmed)")
         figures.append(_fig("tax", rate_rule, None, in_total=True))
         notes.append(_unknown_note(rate_rule, year))
         if minimum is None:
@@ -785,29 +867,32 @@ def _activ_indep(book: MdBook, rules: MdRules) -> MdTaxes:
             )
     else:
         notes.append(_unknown_note(ceiling_rule, year))
-    reduced, full = rules.rule("aoam.reduced_retail"), rules.rule("aoam.full")
-    figures.append(
-        _fig(
-            "aoam",
-            reduced,
-            reduced.number,
-            in_total=True,
-            note_ro=f"După 31 martie se datorează prima integrală: {_lei(full.number)} lei.",
-            note_en=f"After 31 March the full premium is due: {_lei_en(full.number)} MDL.",
-        )
+    aoam_figures, aoam_notes = _reduced_aoam(
+        rules, rules.rule("aoam.reduced_retail"), rules.rule("aoam.reduced_group"), missing
     )
+    figures += aoam_figures
+    notes += aoam_notes
     cnas = rules.rule("activ_indep.cnas")
-    figures.append(_fig("cnas", cnas, None))
-    notes.append(
-        Note(
-            "cnas_unknown",
-            "Nu este stabilit dacă pentru acest grup contribuția fixă CNAS este obligatorie: "
-            "nu am adăugat-o la total.",
-            "Whether the CNAS fixed contribution is compulsory for this group is not "
-            "established: it was not added to the total.",
-            _cite(cnas),
+    if profile.pensioner:
+        exempt = rules.rule("patenta.cnas_exempt")
+        figures.append(
+            _fig(
+                "cnas",
+                cnas,
+                ZERO,
+                label_ro="Contribuția fixă CNAS: scutit (pensionar sau persoană cu dizabilități)",
+                label_en="CNAS fixed contribution: exempt (pensioner or person with disabilities)",
+                legal_ref=exempt.legal_ref,
+            )
         )
-    )
+    else:
+        figures.append(_fig("cnas", cnas, cnas.number, in_total=True, needs_review=True))
+        if cnas.number is None:
+            notes.append(_unknown_note(cnas, year))
+            missing.add(
+                "contribuția fixă CNAS (sumă neconfirmată)",
+                "the CNAS fixed contribution (amount not confirmed)",
+            )
     closed = rules.rule("activ_indep.registration_closed")
     notes.append(Note("closed", closed.label_ro + ".", closed.label_en + ".", _cite(closed), False))
     notes += _expense_note(book, _cite(rate_rule)) + _fx_note(rules, book)
@@ -817,10 +902,12 @@ def _activ_indep(book: MdBook, rules: MdRules) -> MdTaxes:
         tuple(figures),
         (),
         _total(figures),
-        partial,
+        bool(missing),
         tuple(notes),
         ceiling=ceiling,
         ceiling_used=used,
+        missing_ro=tuple(missing.ro),
+        missing_en=tuple(missing.en),
     )
 
 
@@ -829,11 +916,14 @@ def _patenta(book: MdBook, rules: MdRules, profile: Profile) -> MdTaxes:
     notes: list[Note] = []
     figures = [
         _plain("income", "Vânzări încasate (notate)", "Sales received (noted)", book.gross_income),
-        _plain(
-            "patent_fees_paid",
-            "Taxe de patentă plătite (notate de tine)",
-            "Patent fees paid (noted by you)",
-            book.patent_fees_paid,
+        replace(
+            _plain(
+                "patent_fees_paid",
+                "Taxe de patentă plătite (notate de tine)",
+                "Patent fees paid (noted by you)",
+                book.patent_fees_paid,
+            ),
+            in_total=True,
         ),
         _fig("patent_fee_due", rules.rule("patenta.fees"), None),
     ]
@@ -856,20 +946,44 @@ def _patenta(book: MdBook, rules: MdRules, profile: Profile) -> MdTaxes:
                 "cnas_year",
                 annual,
                 annual.number,
+                in_total=True,
                 label_ro="Contribuția fixă CNAS dacă patenta este valabilă tot anul (12 luni)",
                 label_en="CNAS fixed contribution if the patent is valid all year (12 months)",
             )
         )
         if annual.number is None:
             notes.append(_unknown_note(annual, year))
-    figures.append(_fig("aoam", rules.rule("patenta.aoam_tier"), None))
+    missing = _Missing()
+    missing.add(
+        "taxa patentei pentru lunile pe care nu le-ai trecut (taxa lunară nu apare în surse)",
+        "the patent fee for the months you have not recorded (the monthly fee is not in the "
+        "sources)",
+    )
+    if not profile.pensioner:
+        if annual.number is None:
+            missing.add(
+                "contribuția fixă CNAS (sumă neconfirmată)",
+                "the CNAS fixed contribution (amount not confirmed)",
+            )
+        else:
+            missing.add(
+                "CNAS socotit pentru 12 luni de valabilitate (1/12 pe lună)",
+                "CNAS counted for 12 months of validity (1/12 a month)",
+            )
+    aoam_figures, aoam_notes = _reduced_aoam(
+        rules, rules.rule("patenta.aoam_tier"), rules.rule("aoam.reduced_group"), missing
+    )
+    figures += aoam_figures
+    notes += aoam_notes
     notes.append(
         Note(
-            "patent_no_total",
-            "Nu dau un total: taxa lunară a patentei, lunile de valabilitate și categoria "
-            "AOAM a titularului de patentă nu apar în sursele consultate.",
-            "No total is given: the monthly patent fee, the months of validity and the "
-            "patent holder's AOAM tier are not in the sources consulted.",
+            "patent_partial",
+            "Totalul este parțial: adună taxele de patentă trecute de tine, contribuția CNAS "
+            "pentru 12 luni și prima AOAM redusă. Taxa lunară a patentei și limita vânzărilor "
+            "nu apar în sursele consultate.",
+            "The total is partial: it adds the patent fees you recorded, the CNAS contribution "
+            "for 12 months and the reduced AOAM premium. The monthly patent fee and the sales "
+            "limit are not in the sources consulted.",
             _cite(rules.rule("patenta.fees")),
         )
     )
@@ -879,7 +993,17 @@ def _patenta(book: MdBook, rules: MdRules, profile: Profile) -> MdTaxes:
             Note("renewal", renewal.label_ro + ".", renewal.label_en + ".", _cite(renewal))
         )
     notes += _expense_note(book, _cite(rules.rule("patenta.law"))) + _fx_note(rules, book)
-    return MdTaxes(year, "patenta", tuple(figures), (), None, True, tuple(notes))
+    return MdTaxes(
+        year,
+        "patenta",
+        tuple(figures),
+        (),
+        _total(figures),
+        True,
+        tuple(notes),
+        missing_ro=tuple(missing.ro),
+        missing_en=tuple(missing.en),
+    )
 
 
 def _income_tax_block(
@@ -890,17 +1014,62 @@ def _income_tax_block(
     cap = rules.rule("exemption.income_cap")
     figures: list[Figure] = []
     notes: list[Note] = []
-    allowed = exemption.number if use_exemption else ZERO
-    if use_exemption:
-        figures.append(_fig("exemption", exemption, allowed))
+    allowed = ZERO
+    limit = cap.number
+    if use_exemption and limit is not None and base >= limit:
+        # At or above the cap no exemption is given (the higher tax is the safe side).
+        at_cap = base == limit
+        figures.append(
+            _fig(
+                "exemption",
+                exemption,
+                ZERO,
+                needs_review=True,
+                label_ro="Scutire personală: nu se acordă de la venitul impozabil de "
+                f"{_lei(limit)} lei",
+                label_en="Personal exemption: not given from a taxable income of "
+                f"{_lei_en(limit)} MDL",
+                legal_ref=cap.legal_ref,
+                note_ro="",
+                note_en="",
+            )
+        )
         notes.append(
             Note(
-                "exemption_cap",
-                "Am aplicat scutirea personală fără plafon de venit. " + cap.note_ro,
-                "The personal exemption was applied without an income cap. " + cap.note_en,
+                "exemption_at_cap" if at_cap else "exemption_lost",
+                (
+                    f"Venitul tău impozabil este exact {_lei(limit)} lei: nu am aplicat "
+                    f"scutirea personală de {_lei(exemption.number)} lei. Dacă textul legii "
+                    "spune „nu depășește”, scutirea ți se cuvine și impozitul este mai mic cu "
+                    f"{_lei(round_lei(exemption.number * rate.number))} lei."
+                    if at_cap
+                    else f"Venitul impozabil a ajuns la plafonul de {_lei(limit)} lei: "
+                    f"scutirea personală de {_lei(exemption.number)} lei nu se mai acordă."
+                ),
+                (
+                    f"Your taxable income is exactly {_lei_en(limit)} MDL: the personal "
+                    f"exemption of {_lei_en(exemption.number)} MDL was not applied. If the "
+                    'law says "not exceeding", you are entitled to it and the tax is '
+                    f"{_lei_en(round_lei(exemption.number * rate.number))} MDL lower."
+                    if at_cap
+                    else f"Taxable income has reached the cap of {_lei_en(limit)} MDL: the "
+                    f"personal exemption of {_lei_en(exemption.number)} MDL is no longer given."
+                ),
                 _cite(cap),
             )
         )
+    elif use_exemption:
+        allowed = exemption.number
+        figures.append(_fig("exemption", exemption, allowed, needs_review=limit is None))
+        if limit is None:
+            notes.append(
+                Note(
+                    "exemption_cap",
+                    "Am aplicat scutirea personală fără plafon de venit. " + cap.note_ro,
+                    "The personal exemption was applied without an income cap. " + cap.note_en,
+                    _cite(cap),
+                )
+            )
     taxable = max(base - allowed, ZERO)
     figures.append(
         Figure(
@@ -977,6 +1146,17 @@ def _ii(book: MdBook, rules: MdRules) -> MdTaxes:
     block, block_notes = _income_tax_block(rules, net, True, base_rule)
     figures += block
     notes += block_notes
+    notes.append(
+        Note(
+            "ii_exemption",
+            "Dacă fondatorul unei întreprinderi individuale poate folosi scutirea personală "
+            "în declarația anuală nu este lămurit în sursele consultate.",
+            "Whether the founder of an individual enterprise may use the personal exemption in "
+            "the annual return is not settled in the sources consulted.",
+            _cite(rules.rule("exemption.personal")),
+        )
+    )
+    missing = _Missing()
     cnas, cnas_ii = rules.rule("cnas.fixed_annual"), rules.rule("ii.cnas")
     partial = cnas.number is None
     figures.append(
@@ -985,7 +1165,7 @@ def _ii(book: MdBook, rules: MdRules) -> MdTaxes:
             cnas,
             cnas.number,
             in_total=True,
-            needs_review=True,
+            needs_review=cnas.needs_review or cnas_ii.needs_review,
             legal_ref=cnas_ii.legal_ref,
             confidence=cnas_ii.confidence,
             note_ro=(cnas.note_ro + " " + cnas_ii.note_ro).strip(),
@@ -994,19 +1174,15 @@ def _ii(book: MdBook, rules: MdRules) -> MdTaxes:
     )
     if partial:
         notes.append(_unknown_note(cnas, year))
-    discount = rules.rule("ii.aoam_discount")
-    aoam = rules.rule("aoam.full")
-    figures.append(
-        _fig(
-            "aoam",
-            aoam,
-            aoam.number,
-            in_total=True,
-            needs_review=True,
-            note_ro=discount.label_ro + ": " + discount.note_ro,
-            note_en=discount.label_en + ": " + discount.note_en,
+        missing.add(
+            "contribuția fixă CNAS (sumă neconfirmată)",
+            "the CNAS fixed contribution (amount not confirmed)",
         )
+    aoam_figures, aoam_notes = _reduced_aoam(
+        rules, rules.rule("aoam.reduced_retail"), rules.rule("ii.aoam_discount"), missing
     )
+    figures += aoam_figures
+    notes += aoam_notes
     ivao = rules.rule("ii.ivao")
     notes.append(
         Note(
@@ -1039,17 +1215,37 @@ def _ii(book: MdBook, rules: MdRules) -> MdTaxes:
         )
     )
     notes += _fx_note(rules, book)
-    return MdTaxes(year, "ii", tuple(figures), (), _total(figures), partial, tuple(notes))
+    return MdTaxes(
+        year,
+        "ii",
+        tuple(figures),
+        (),
+        _total(figures),
+        bool(missing),
+        tuple(notes),
+        missing_ro=tuple(missing.ro),
+        missing_en=tuple(missing.en),
+    )
+
+
+def exemption_used_at_work(profile: Profile) -> bool:
+    """CET18 only: the personal exemption was already used at a workplace this year.
+    None, not asked, counts as not used."""
+    return profile.exemption_used_at_work is True
 
 
 def _cet18(book: MdBook, rules: MdRules, profile: Profile) -> MdTaxes:
+    """Two facts are kept apart: whether the personal exemption was already used at a
+    workplace, and whether the person is already medically insured."""
     year = book.year
     base_rule = rules.rule("cet18.base")
-    employee = profile.has_other_insurance
+    used_at_work = exemption_used_at_work(profile)
+    insured = profile.has_other_insurance
+    missing = _Missing()
     figures = [_plain("income", "Venit încasat", "Income received", book.gross_income)]
-    block, notes = _income_tax_block(rules, book.gross_income, not employee, base_rule)
+    block, notes = _income_tax_block(rules, book.gross_income, not used_at_work, base_rule)
     figures += block
-    if employee:
+    if used_at_work:
         rule = rules.rule("cet18.employee")
         notes.append(
             Note(
@@ -1059,18 +1255,31 @@ def _cet18(book: MdBook, rules: MdRules, profile: Profile) -> MdTaxes:
                 _cite(rule),
             )
         )
-    else:
-        aoam, why = rules.rule("aoam.full"), rules.rule("cet18.no_cnas")
+    if insured:
+        rule = rules.rule("cet18.insured")
         figures.append(
             _fig(
                 "aoam",
-                aoam,
-                aoam.number,
-                in_total=True,
-                note_ro="Se cumpără ca primă fixă dacă nu ești asigurat altfel.",
-                note_en="Bought as a fixed premium if you are not otherwise insured.",
-                needs_review=aoam.needs_review or why.needs_review,
+                rule,
+                ZERO,
+                label_ro="Prima AOAM: nu se datorează (ești deja asigurat medical)",
+                label_en="AOAM premium: none is due (you are already medically insured)",
             )
+        )
+    else:
+        rule = rules.rule("cet18.aoam")
+        figures.append(_fig("aoam", rule, None))
+        notes.append(
+            Note(
+                "aoam_unsettled",
+                f"{rule.label_ro}: {rule.note_ro}",
+                f"{rule.label_en}: {rule.note_en}",
+                _cite(rule),
+            )
+        )
+        missing.add(
+            "prima AOAM, dacă nu ești asigurat (sumă nelămurită)",
+            "the AOAM premium, if you are not insured (amount not settled)",
         )
     no_cnas = rules.rule("cet18.no_cnas")
     figures.append(
@@ -1102,7 +1311,17 @@ def _cet18(book: MdBook, rules: MdRules, profile: Profile) -> MdTaxes:
         )
     )
     notes += _expense_note(book, _cite(base_rule)) + _fx_note(rules, book)
-    return MdTaxes(year, "cet18", tuple(figures), (), _total(figures), False, tuple(notes))
+    return MdTaxes(
+        year,
+        "cet18",
+        tuple(figures),
+        (),
+        _total(figures),
+        bool(missing),
+        tuple(notes),
+        missing_ro=tuple(missing.ro),
+        missing_en=tuple(missing.en),
+    )
 
 
 # --------------------------------------------------------------------------- deadlines
@@ -1148,7 +1367,7 @@ def _yearly_return(
     return out
 
 
-def _aoam_deadline(today: dt.date, amount_key: str | None) -> list[Deadline]:
+def _aoam_deadline(today: dt.date, amount_key: str | None, named: bool = True) -> list[Deadline]:
     """31 March: the last day for a reduced AOAM premium of that year."""
     probe = _rules(today.year)
     if probe is None:
@@ -1173,9 +1392,9 @@ def _aoam_deadline(today: dt.date, amount_key: str | None) -> list[Deadline]:
     label_en = f"AOAM premium for {due.year}: no reductions apply after this day"
     review = rule.needs_review
     if amount_rule is not None:
-        label_ro += f" ({amount_rule.label_ro})"
-        label_en += f" ({amount_rule.label_en})"
-        review = review or amount_rule.needs_review
+        label_ro += f" ({amount_rule.label_ro})" if named else " (prima redusă)"
+        label_en += f" ({amount_rule.label_en})" if named else " (the reduced premium)"
+        review = review or amount_rule.needs_review or not named
     return [
         Deadline(
             due,
@@ -1197,6 +1416,41 @@ def _unconfirmed_amount(rule: Rule, year: int) -> tuple[str, str]:
         f" Suma pentru {year} nu este confirmată. {rule.note_ro}".rstrip(),
         f" The {year} amount is not confirmed. {rule.note_en}".rstrip(),
     )
+
+
+def _cnas_monthly(today: dt.date, more_ro: str = "", more_en: str = "") -> list[Deadline]:
+    """The fixed CNAS contribution of a month, due on a day of the following month."""
+    current = _rules(today.year)
+    schedule = current.rule("cnas.schedule")
+    day = int(schedule.number)
+    if today.day <= day:
+        period = (
+            dt.date(today.year - 1, 12, 1)
+            if today.month == 1
+            else dt.date(today.year, today.month - 1, 1)
+        )
+    else:
+        period = dt.date(today.year, today.month, 1)
+    rules = _rules(period.year)
+    monthly = rules.rule("cnas.fixed_monthly") if rules is not None else None
+    stamp = f"{period.month:02d}.{period.year}"
+    ro = en = ""
+    if monthly is None:
+        ro = f" Nu am regulile anului {period.year}."
+        en = f" The {period.year} rules are not loaded."
+    else:
+        ro, en = _unconfirmed_amount(monthly, period.year)
+    return [
+        Deadline(
+            _payment_due(period.year, period.month, day),
+            f"Contribuția fixă CNAS pentru luna {stamp}{more_ro}" + (f".{ro}" if ro else ""),
+            f"CNAS fixed contribution for month {stamp}{more_en}" + (f".{en}" if en else ""),
+            schedule.legal_ref,
+            schedule.confidence,
+            True,
+            monthly.number if monthly is not None else None,
+        )
+    ]
 
 
 def deadlines(records: Sequence[Record], profile: Profile, today: dt.date) -> tuple[Deadline, ...]:
@@ -1226,17 +1480,21 @@ def deadlines(records: Sequence[Record], profile: Profile, today: dt.date) -> tu
             period = dt.date(today.year, today.month, 1)
         due = _payment_due(period.year, period.month, day)
         amount = None
+        nothing_ro = nothing_en = ""
         if has_year(period.year):
             taxes = _year_books(records, profile, period.year)
-            amount = next((m.tax for m in taxes.months if m.month == period.month), ZERO)
+            amount = next((m.tax for m in taxes.months if m.month == period.month), None)
+            if amount is None:
+                nothing_ro = " — nicio încasare trecută în această lună, deci nimic de plătit"
+                nothing_en = " — no income recorded for this month, so nothing to pay"
         stamp = f"{period.month:02d}.{period.year}"
         out.append(
             Deadline(
                 due,
                 f"Impozit unic pentru luna {stamp}: avizul SFS vine până pe "
-                f"{int(notice.number)}, plata până pe {day}",
+                f"{int(notice.number)}, plata până pe {day}{nothing_ro}",
                 f"Single tax for month {stamp}: the tax service's notice comes by the "
-                f"{int(notice.number)}th, payment by the {day}th",
+                f"{int(notice.number)}th, payment by the {day}th{nothing_en}",
                 pay.legal_ref,
                 pay.confidence,
                 pay.needs_review,
@@ -1257,43 +1515,23 @@ def deadlines(records: Sequence[Record], profile: Profile, today: dt.date) -> tu
     elif regime == "activ_indep":
         out += _yearly_return(records, profile, today, "activ_indep.return", "tax")
         out += _aoam_deadline(today, "aoam.reduced_retail")
-    elif regime == "patenta":
-        out += _aoam_deadline(today, None)
-        cnas = current.rule("patenta.cnas")
         if not profile.pensioner:
-            monthly = current.rule("cnas.fixed_monthly")
-            ro, en = _unconfirmed_amount(monthly, today.year)
-            out.append(
-                Deadline(
-                    None,
-                    cnas.label_ro + " (la fiecare prelungire a patentei)" + ro,
-                    cnas.label_en + " (with each renewal of the patent)" + en,
-                    cnas.legal_ref,
-                    cnas.confidence,
-                    cnas.needs_review or monthly.needs_review,
-                    monthly.number,
-                )
+            out += _cnas_monthly(today)
+    elif regime == "patenta":
+        out += _aoam_deadline(today, "patenta.aoam_tier")
+        if not profile.pensioner:
+            out += _cnas_monthly(
+                today,
+                " (pentru fiecare lună de valabilitate a patentei)",
+                " (for each month the patent is valid)",
             )
     elif regime == "ii":
         out += _yearly_return(records, profile, today, "ii.return", "income_tax")
-        out += _aoam_deadline(today, "aoam.full")
-        schedule = current.rule("cnas.schedule")
-        annual = current.rule("cnas.fixed_annual")
-        ro, en = _unconfirmed_amount(annual, today.year)
-        out.append(
-            Deadline(
-                None,
-                f"{schedule.label_ro}: {schedule.note_ro}{ro}",
-                f"{schedule.label_en}: {schedule.note_en}{en}",
-                schedule.legal_ref,
-                schedule.confidence,
-                True,
-                annual.number,
-            )
-        )
+        out += _aoam_deadline(today, "aoam.reduced_retail", named=False)
+        out += _cnas_monthly(today)
     elif regime == "cet18":
         out += _yearly_return(records, profile, today, "cet18.deadline", "income_tax")
         if not profile.has_other_insurance:
-            out += _aoam_deadline(today, "aoam.full")
+            out += _aoam_deadline(today, None)
     dated = sorted((d for d in out if d.date is not None), key=lambda d: d.date)
     return tuple(dated + [d for d in out if d.date is None])

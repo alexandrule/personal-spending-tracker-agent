@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
 
+from app.pfa.reader import is_own_account_move
 from app.pfa.types import ReadResult
 
 Reader = Callable[[str, date, str, str], ReadResult]
@@ -116,6 +117,10 @@ def read(text: str, today: date, default_currency: str, base_reader: Reader) -> 
         )
     provider = provider_in(prepared)
     if provider is None or not result.entries or _NOT_BUSINESS.search(prepared):
+        return result
+    if is_own_account_move(prepared):
+        # Money moved between the user's own accounts: the shared reader's question stands,
+        # and a bank named in it does not make it income from a client.
         return result
     entries = tuple(
         replace(entry, payment="bank") if entry.payment is None else entry

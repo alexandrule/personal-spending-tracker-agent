@@ -84,15 +84,16 @@ async def test_moldova_from_start_to_exported_journal_with_the_real_core(
 
     # --- sign-up: /start, the country, "Nu știu" (a description, not advice), the regime
     await chat.say("/start")
-    assert "În ce țară îți desfășori activitatea?" in chat.last_reply()
+    assert "\n1 · În ce țară îți desfășori activitatea?" in chat.last_reply()
     await chat.tap("ob:country:MD", "Moldova")
-    assert chat.last_reply() == "2/2 · Sub ce formă lucrezi?"
+    assert chat.last_reply() == "2 · Sub ce formă lucrezi?"
     assert len(chat.last_callbacks()) == 6  # five regimes and "Nu știu"
     response = await chat.tap("ob:regime:unknown", "Nu știu")
     assert response.action == "onboarding_help"
     assert "descriere, nu sfat" in chat.last_reply() and "CET18" in chat.last_reply()
     response = await chat.tap("ob:regime:antreprenor", "Antreprenor independent (freelancer)")
     assert response.action == "onboarding_done"  # no further question: none changes a figure
+    assert chat.last_reply().startswith("Gata! Trimite prima încasare")  # not an expense
     assert "impozit unic pe venitul brut" in chat.last_reply()
     assert "evidență de lucru" in chat.last_reply()
     await chat.say("/nume Ion Rusu")
@@ -102,7 +103,8 @@ async def test_moldova_from_start_to_exported_journal_with_the_real_core(
     reply = chat.last_reply()
     assert reply.startswith("Trecut în registru: încasare 10.012,50 lei")
     assert "500,00 EUR × 20,0250" in reply and "CF art. 21 alin. (4)" in reply
-    assert "de verificat" in reply and "presupus" not in reply
+    assert "⚠ de verificat" in reply and "presupus" not in reply
+    assert "UNCONFIRMED" not in reply and "[C" not in reply
     first = records()[-1]
     assert (first.kind, first.payment, first.counterparty) == ("income", "bank", "Acme")
     assert (first.book_currency, first.fx_rate) == ("MDL", EUR)
@@ -119,7 +121,8 @@ async def test_moldova_from_start_to_exported_journal_with_the_real_core(
     await chat.say("hosting 20 USD invoice 77 card")
     reply = chat.last_reply()
     assert reply.startswith("Trecut în registru: 375,04 lei")  # 20 × 18.7518 = 375.036
-    assert "nu schimbă impozitul" in reply and "Temei: CF art. 69^22, 69^24 [C1]" in reply
+    assert "nu schimbă impozitul" in reply and "Temei: CF art. 69^22, 69^24\n" in reply
+    assert "[C1]" not in reply
     await chat.say("abonament internet 250 lei 50 bani bon numerar")
     assert "250,50 lei" in chat.last_reply()
     internet = records()[-1]
@@ -141,6 +144,14 @@ async def test_moldova_from_start_to_exported_journal_with_the_real_core(
     salary = records()[-1]
     assert salary.status == "pending"
     response = await chat.tap(f"rc:{salary.seq}:no", "Renunță")
+    assert response.action == "dropped"
+
+    # --- money moved between the user's own accounts is not an entry: asked, then dropped
+    response = await chat.say("mi-am trimis 800 lei de pe MAIB pe Victoriabank")
+    assert response.action == "question"
+    assert "între conturile tale" in chat.last_reply()
+    moved = records()[-1]
+    response = await chat.tap(f"rc:{moved.seq}:no", "Renunță")
     assert response.action == "dropped"
 
     # --- a receipt photo in lei (Linella, 145,50, card, 29.12.2026)
@@ -165,7 +176,10 @@ async def test_moldova_from_start_to_exported_journal_with_the_real_core(
     assert "Moldova 2026 · Antreprenor independent" in summary
     assert "Venit brut încasat: 34.513,94 lei" in summary
     assert "Impozit unic, de la începutul anului: 5.177,09 lei" in summary
-    assert "CF art. 69^25 [C2]" in summary and "1.165.486,06 lei" in summary
+    assert "\n   CF art. 69^25\n" in summary and "1.165.486,06 lei" in summary
+    assert "Total estimat pe an (parțial: fără diferența AOAM până la prima fixă" in summary
+    for tag in ("[C1]", "[C2]", "UNCONFIRMED"):
+        assert tag not in summary
     assert "de plătit până la 25 ianuarie 2027" in summary
     assert "Nu schimbă impozitul" in summary and "⚠ de verificat" in summary
     for romanian_only in ("CASS", "D212", "RON", "Declarația unică"):

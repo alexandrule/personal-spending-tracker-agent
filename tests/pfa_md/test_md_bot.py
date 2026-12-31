@@ -59,7 +59,7 @@ async def sign_up(bot: Bot, chat_id: int, regime: str, *answers: str, lang: str 
         await bot.tap(chat_id, answer, lang)
 
 
-@pytest.mark.parametrize("regime", ["antreprenor", "activ_indep", "ii"])
+@pytest.mark.parametrize("regime", ["antreprenor", "ii"])
 async def test_one_tap_for_the_regime_and_no_question_that_changes_nothing(
     bot: Bot, regime
 ) -> None:
@@ -70,17 +70,101 @@ async def test_one_tap_for_the_regime_and_no_question_that_changes_nothing(
     assert "TVA" not in " ".join(bot.telegram.texts(ION))  # no VAT question for Moldova
 
 
-async def test_cet18_asks_only_whether_the_person_is_an_employee(bot: Bot) -> None:
+async def test_the_step_counter_never_shows_a_total_that_later_changes(bot: Bot) -> None:
+    await bot.text(ION, "/start")
+    assert "\n1 · În ce țară îți desfășori activitatea?" in bot.telegram.last_text(ION)
+    await bot.tap(ION, "ob:country:MD")
+    # The number of questions depends on the regime: no total until it is chosen.
+    assert bot.telegram.last_text(ION) == "2 · Sub ce formă lucrezi?"
+    await bot.tap(ION, "ob:regime:cet18")
+    assert bot.telegram.last_text(ION).startswith("3/4 · ")
+    await bot.tap(ION, "ob:insured:0")
+    assert bot.telegram.last_text(ION).startswith("4/4 · ")
+    # Romania's questions do not depend on the regime: the total shows from its first one.
+    await bot.text(ANA, "/start")
+    await bot.tap(ANA, "ob:country:RO")
+    assert bot.telegram.last_text(ANA).startswith("2/4 · ")
+
+
+@pytest.mark.parametrize(
+    ("regime", "first"),
+    [
+        ("antreprenor", "prima încasare"),
+        ("activ_indep", "prima încasare"),
+        ("patenta", "prima încasare"),
+        ("cet18", "prima încasare"),
+        ("ii", "prima cheltuială"),  # the one regime where an expense changes the tax
+    ],
+)
+async def test_after_sign_up_the_bot_invites_what_changes_the_tax(bot: Bot, regime, first) -> None:
+    answers = {
+        "activ_indep": ("ob:pensioner:0",),
+        "patenta": ("ob:pensioner:0",),
+        "cet18": ("ob:insured:0", "ob:exemption:0"),
+    }.get(regime, ())
+    await sign_up(bot, ION, regime, *answers)
+    done = bot.telegram.last_text(ION)
+    assert done.startswith(f"Gata! Trimite {first}")
+    assert ("Payoneer" in done) is (regime != "ii")
+    # Romania keeps its own invitation.
+    await bot.text(ANA, "/start")
+    for tap in ("ob:country:RO", "ob:regime:sistem_real", "ob:vat:0", "ob:insurance:none"):
+        await bot.tap(ANA, tap)
+    assert bot.telegram.last_text(ANA).startswith("Gata! Trimite prima cheltuială")
+
+
+async def test_retail_asks_only_about_pension_or_disability(bot: Bot) -> None:
+    await sign_up(bot, ION, "activ_indep")
+    assert bot.telegram.last_text(ION).startswith("3/3 · Ești pensionar")
+    await bot.tap(ION, "ob:pensioner:1")
+    assert user(bot, ION).pensioner is True and user(bot, ION).onboarding_state == "done"
+    await bot.text(ION, "/registru")
+    assert "Contribuția fixă CNAS: scutit" in bot.telegram.last_text(ION)
+
+
+async def test_cet18_asks_insurance_and_exemption_as_two_separate_questions(bot: Bot) -> None:
     await sign_up(bot, ION, "cet18")
-    assert bot.telegram.last_text(ION).startswith("3/3 · Ești și angajat")
-    assert user(bot, ION).onboarding_state == "employee"
-    await bot.tap(ION, "ob:employee:1")
+    assert bot.telegram.last_text(ION).startswith("3/4 · Ești deja asigurat medical")
+    assert "asigurat de stat (pensionar, student etc.)" in bot.telegram.last_text(ION)
+    await bot.tap(ION, "ob:insured:1")
+    assert bot.telegram.last_text(ION).startswith("4/4 · Ai folosit deja anul acesta scutirea")
+    await bot.tap(ION, "ob:exemption:0")
     ion = user(bot, ION)
-    assert (ion.has_other_insurance, ion.onboarding_state) == (True, "done")
+    assert (ion.has_other_insurance, ion.exemption_used_at_work) == (True, False)
+    # The answer has its own field: Romania's salary-level fact stays untouched.
+    assert ion.salary_at_least_6_min_wages is None
+    assert bot.service._profile(ion, 2026).salary_at_least_6_min_wages is None
+    assert bot.service._profile(ion, 2026).exemption_used_at_work is False
+    assert ion.onboarding_state == "done"
+    # State-insured and not an employee: the exemption applies and no premium is added.
     await bot.text(ION, "am primit 300000 lei de la Acme prin Payoneer")
     await bot.text(ION, "/registru")
-    assert "Impozit pe venit: 36.000,00 lei" in bot.telegram.last_text(ION)  # no exemption, no AOAM
-    assert "AOAM" not in bot.telegram.last_text(ION).split("De verificat")[0]
+    text = bot.telegram.last_text(ION)
+    assert "Impozit pe venit: 32.436,00 lei" in text
+    assert "Prima AOAM: nu se datorează (ești deja asigurat medical): 0,00 lei" in text
+    assert "Total estimat pe an: 32.436,00 lei" in text  # a full total, nothing left out
+
+
+async def test_cet18_employee_who_used_the_exemption_at_work(bot: Bot) -> None:
+    await sign_up(bot, ION, "cet18", "ob:insured:1", "ob:exemption:1")
+    ion = user(bot, ION)
+    assert ion.exemption_used_at_work is True and ion.salary_at_least_6_min_wages is None
+    await bot.text(ION, "am primit 300000 lei de la Acme prin Payoneer")
+    await bot.text(ION, "/registru")
+    text = bot.telegram.last_text(ION)
+    assert "Impozit pe venit: 36.000,00 lei" in text and "Scutirea personală, pe an" not in text
+    assert "Total estimat pe an: 36.000,00 lei" in text
+
+
+async def test_cet18_uninsured_person_gets_a_partial_total_naming_the_premium(bot: Bot) -> None:
+    await sign_up(bot, ION, "cet18", "ob:insured:0", "ob:exemption:0")
+    await bot.text(ION, "am primit 300000 lei de la Acme prin Payoneer")
+    await bot.text(ION, "/registru")
+    text = bot.telegram.last_text(ION)
+    assert "Total estimat pe an (parțial: fără prima AOAM, dacă nu ești asigurat" in text
+    assert "32.436,00 lei" in text and "45.072,00" not in text  # 12,636 is not added
+    for tag in ("[C1]", "[C2]", "UNCONFIRMED"):
+        assert tag not in text
 
 
 async def test_patent_asks_only_about_pension_or_disability(bot: Bot) -> None:
@@ -116,7 +200,8 @@ async def test_nu_stiu_describes_the_regimes_then_lets_the_user_continue_without
     response = await bot.text(ION, "/regim")
     assert response.action == "onboarding"
     await bot.tap(ION, "ob:regime:cet18")
-    await bot.tap(ION, "ob:employee:0")
+    await bot.tap(ION, "ob:insured:0")
+    await bot.tap(ION, "ob:exemption:0")
     assert (user(bot, ION).regime, user(bot, ION).onboarding_state) == ("cet18", "done")
     await bot.text(ION, "/scadente")
     assert "30 aprilie 2027" in bot.telegram.last_text(ION)
@@ -150,7 +235,9 @@ async def test_a_romanian_and_a_moldovan_user_never_mix(bot: Bot) -> None:
     assert ion[1].fx_rate == D("20.0250") and ion[1].amount == D("200.25")  # BNM
     assert ana[1].fx_rate != ion[1].fx_rate and ana[1].amount < D(100)  # BNR
     assert ion[1].category == "md_evidenta" and not ana[1].category.startswith("md_")
-    assert "CF art. 21 alin. (4)" in bot.telegram.last_text(ION)
+    assert "CF art. 21 alin. (4) ⚠ de verificat" in bot.telegram.last_text(ION)
+    assert "UNCONFIRMED" not in bot.telegram.last_text(ION)
+    assert "[C" not in bot.telegram.last_text(ION)
     assert "CF art. 21" not in bot.telegram.last_text(ANA)
 
     await bot.text(ANA, "/registru")
@@ -214,3 +301,30 @@ async def test_a_message_in_russian_gets_a_plain_request_for_romanian_or_english
         await bot.tap(ANA, tap)
     await bot.text(ANA, "bună ziua")
     assert bot.telegram.last_text(ANA).startswith("N-am găsit aici o sumă")
+
+
+async def test_changing_the_regime_forgets_the_exemption_answer(bot: Bot) -> None:
+    await sign_up(bot, ION, "cet18", "ob:insured:1", "ob:exemption:1")
+    await bot.text(ION, "/regim")
+    await bot.tap(ION, "ob:regime:antreprenor")
+    ion = user(bot, ION)
+    assert (ion.regime, ion.exemption_used_at_work) == ("antreprenor", None)
+
+
+def test_the_exemption_answer_has_its_own_column_in_the_model_and_the_migration() -> None:
+    assert PfaUser.__table__.columns["exemption_used_at_work"].nullable
+    migration = Path(__file__).parents[2] / "alembic/versions/20261230_0005_add_pfa_tables.py"
+    assert 'sa.Column("exemption_used_at_work", sa.Boolean(), nullable=True)' in (
+        migration.read_text(encoding="utf-8")
+    )
+
+
+async def test_a_romanian_employee_answer_never_reaches_the_moldovan_field(bot: Bot) -> None:
+    await bot.text(ANA, "/start")
+    for tap in ("ob:country:RO", "ob:regime:sistem_real", "ob:vat:0", "ob:insurance:emp"):
+        await bot.tap(ANA, tap)
+    if user(bot, ANA).onboarding_state != "done":
+        await bot.tap(ANA, "ob:salary:1")
+    ana = user(bot, ANA)
+    assert ana.onboarding_state == "done" and ana.exemption_used_at_work is None
+    assert bot.service._profile(ana, 2026).exemption_used_at_work is None

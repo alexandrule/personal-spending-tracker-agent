@@ -17,6 +17,7 @@ from app.pfa.export import _ASCII, XLSX_DATE_FORMAT, XLSX_MONEY_FORMAT, find_pdf
 from app.pfa.md.books import Figure, MdBook, MdJournal, MdTaxes
 from app.pfa.md.regimes import LABELS
 from app.pfa.md.rules import Rule, has_year, load_rules
+from app.pfa.md.summary import total_label
 from app.pfa.rules_money import fmt_date_long, fmt_date_ro, fmt_plain_ro, fmt_ro
 
 ESTIMATE_NOTE = (
@@ -44,7 +45,7 @@ ESTIMATE_COLUMNS = (
     "Figure",
     "Suma (lei) / Amount (MDL)",
     "Temei legal / Legal reference",
-    "Încredere / Confidence",
+    "Surse / Sources",
     "De verificat / To be checked",
     "Explicație / Note",
 )
@@ -61,11 +62,21 @@ RULE_COLUMNS = (
     "Rule",
     "Valoare / Value",
     "Temei legal / Legal reference",
-    "Încredere / Confidence",
+    "Surse / Sources",
     "De verificat / To be checked",
     "Sursă / Source",
 )
 _PAYMENT = {"cash": "numerar / cash", "bank": "bancă / bank"}
+# How well a rule is sourced, in words: the data's internal tags are never printed.
+_SOURCES = {
+    "C2": "mai multe surse / several sources",
+    "C1": "o singură sursă / one source",
+    "UNCONFIRMED": "neconfirmat / not confirmed",
+}
+
+
+def sources_words(confidence: str) -> str:
+    return _SOURCES.get(confidence, "")
 
 
 def _regime_label(regime: str) -> str:
@@ -234,14 +245,14 @@ def export_xlsx(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: s
         else:
             money(sheet, row, 3, figure.amount, figure.in_total)
         sheet.cell(row=row, column=4, value=figure.legal_ref).alignment = wrap
-        sheet.cell(row=row, column=5, value=figure.confidence)
+        sheet.cell(row=row, column=5, value=sources_words(figure.confidence)).alignment = wrap
         sheet.cell(row=row, column=6, value=REVIEW if figure.needs_review else "")
         sheet.cell(row=row, column=7, value=_figure_note(figure)).alignment = wrap
     row += 1
-    total_label = "Total estimat pe an / Estimated total for the year"
-    if taxes.total_partial:
-        total_label += " (parțial: fără cifrele neconfirmate / partial: unconfirmed left out)"
-    sheet.cell(row=row, column=1, value=total_label).font = bold
+    total_cell = sheet.cell(row=row, column=1, value=total_label(taxes, "ro"))
+    total_cell.font = bold
+    total_cell.alignment = wrap
+    sheet.cell(row=row, column=2, value=total_label(taxes, "en")).alignment = wrap
     if taxes.total is None:
         sheet.cell(row=row, column=3, value="fără total / no total")
     else:
@@ -280,7 +291,7 @@ def export_xlsx(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: s
         sheet.cell(row=row, column=2, value=en).alignment = wrap
         sheet.cell(row=row, column=3, value=_rule_value(rule))
         sheet.cell(row=row, column=4, value=rule.legal_ref).alignment = wrap
-        sheet.cell(row=row, column=5, value=rule.confidence)
+        sheet.cell(row=row, column=5, value=sources_words(rule.confidence)).alignment = wrap
         sheet.cell(row=row, column=6, value=REVIEW if rule.needs_review else "")
         sheet.cell(row=row, column=7, value=rule.source_url)
     widths(sheet, (60, 60, 24, 34, 14, 22, 50))
@@ -412,7 +423,7 @@ def export_pdf(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: st
                 p(figure.label_en),
                 amount,
                 p(figure.legal_ref),
-                p(figure.confidence),
+                p(sources_words(figure.confidence)),
                 p(REVIEW if figure.needs_review else ""),
                 p(_figure_note(figure)),
             ]
@@ -420,8 +431,8 @@ def export_pdf(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: st
     total = "fără total / no total" if taxes.total is None else fmt_ro(taxes.total)
     rows.append(
         [
-            p("Total estimat pe an" + (" (parțial)" if taxes.total_partial else ""), cell_bold),
-            p("Estimated total for the year" + (" (partial)" if taxes.total_partial else "")),
+            p(total_label(taxes, "ro"), cell_bold),
+            p(total_label(taxes, "en")),
             p(total, number_bold),
             p(""),
             p(""),

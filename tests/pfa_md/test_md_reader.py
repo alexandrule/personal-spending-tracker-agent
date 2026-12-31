@@ -1,5 +1,6 @@
 """Moldovan usage in messages and receipts; the Romanian path is not touched."""
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -7,7 +8,7 @@ import pytest
 
 from app.pfa import ocr, receipts
 from app.pfa.md import words
-from app.pfa.reader import read_message
+from app.pfa.reader import is_own_account_move, read_message
 
 TODAY = date(2026, 12, 30)
 D = Decimal
@@ -186,16 +187,80 @@ async def test_a_receipt_that_says_ron_stays_ron_for_a_moldovan(line: str) -> No
     assert receipts.names_ron_explicitly(text) and not receipts.names_ron_explicitly(RECEIPT)
 
 
-async def test_a_vision_answer_cannot_tell_ron_from_lei_and_is_relabelled() -> None:
+def vision(currency: str | None):
     class Vision:
         async def read(self, image_bytes, mime, today):
-            return ocr.validate_vision_answer(
-                '{"seller": "Linella", "date": "2026-12-29", "total": 145.5, "currency": "RON",'
-                ' "doc_type": "bon"}',
-                today,
-            )
+            answer = {"seller": "Linella", "date": "2026-12-29", "total": 145.5, "doc_type": "bon"}
+            if currency is not None:
+                answer["currency"] = currency
+            return ocr.validate_vision_answer(json.dumps(answer), today)
 
-    result = await ocr.read_receipt_image(
-        b"img", "image/jpeg", TODAY, engines=[Vision()], lei_means="MDL"
-    )
-    assert result.entries[0].currency == "MDL"  # documented limit of the vision path
+    return Vision()
+
+
+@pytest.mark.parametrize(
+    ("printed", "moldovan", "romanian"),
+    [
+        ("lei", "MDL", "RON"),  # a receipt that only says lei: the user's own lei
+        ("LEI", "MDL", "RON"),
+        (None, "MDL", "RON"),
+        ("RON", "RON", "RON"),  # a photographed receipt that says RON stays RON
+        ("ron", "RON", "RON"),
+        ("MDL", "MDL", "MDL"),
+        ("EUR", "EUR", "EUR"),
+    ],
+)
+async def test_a_photo_read_by_the_vision_model_keeps_an_explicit_ron(
+    printed, moldovan: str, romanian: str
+) -> None:
+    for lei_means, expected in (("MDL", moldovan), ("RON", romanian)):
+        result = await ocr.read_receipt_image(
+            b"img", "image/jpeg", TODAY, engines=[vision(printed)], lei_means=lei_means
+        )
+        assert result.entries[0].currency == expected, (printed, lei_means)
+        assert result.entries[0].amount == D("145.50")
+
+
+def test_the_vision_model_is_asked_for_the_currency_as_printed() -> None:
+    assert '"lei" when the document only says lei' in ocr._PROMPT
+    assert 'usually "RON"' not in ocr._PROMPT
+
+
+OWN_TRANSFERS = [
+    "transfer între conturile mele 500 lei",
+    "mi-am trimis 800 lei de pe MAIB pe Victoriabank",
+    "am transferat 1000 lei între cardurile mele",
+    "mi-am transferat 300 EUR de pe Payoneer pe cardul MAIB",
+    "moved 300 EUR between my accounts",
+    "sent 200 USD to my own account",
+    "transferred 500 lei from my Wise account to my MAIB card",
+]
+
+
+@pytest.mark.parametrize("text", OWN_TRANSFERS)
+@pytest.mark.parametrize("lei_means", ["MDL", "RON"])
+def test_a_transfer_between_the_users_own_accounts_is_never_filed_silently(
+    text: str, lei_means: str
+) -> None:
+    result = read_message(text, TODAY, lei_means, lei_means)
+    # The same question as for an ATM withdrawal, in both countries: not an entry by itself.
+    assert result.status == "unsure", text
+    assert "între conturile tale" in result.question_ro
+    assert "between your own accounts" in result.question_en
+    assert all(entry.kind != "income" for entry in result.entries)
+    assert is_own_account_move(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "am primit 500 lei pe cardul meu de la client Ion",
+        "am plătit 300 lei cu cardul meu hosting factura 3",
+        "mi-au intrat 9500 lei pe MAIB de la Studio SRL",
+        "transfer Victoriabank 1200 lei de la client",
+        "received 800 USD from Acme via Payoneer",
+    ],
+)
+def test_ordinary_payments_are_not_taken_for_own_account_moves(text: str) -> None:
+    assert not is_own_account_move(text)
+    assert md(text).status == "entries"

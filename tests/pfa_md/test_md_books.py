@@ -85,7 +85,10 @@ def test_single_tax_below_at_and_above_the_ceiling(gross: str, tax: str) -> None
     who = profile("antreprenor")
     taxes = estimate([income(gross)] if D(gross) else [], who)
     assert amount(taxes, "single_tax") == D(tax)
-    assert taxes.total == D(tax) and not taxes.total_partial
+    # The total is the single tax; it is labelled partial because the AOAM top-up, whose
+    # amount is not confirmed, is left out of it.
+    assert taxes.total == D(tax) and taxes.total_partial
+    assert "diferența AOAM" in taxes.missing_ro[0] and "AOAM top-up" in taxes.missing_en[0]
     assert taxes.figure("single_tax").legal_ref == "CF art. 69^25"
     assert taxes.figure("single_tax").confidence == "C2"
     assert amount(taxes, "ceiling_left") == max(D("1200000") - D(gross), D(0))
@@ -192,24 +195,38 @@ def test_2027_single_tax_says_the_ceiling_and_upper_rate_are_not_confirmed() -> 
 def test_retail_one_percent_with_the_yearly_minimum(gross: str, tax: str) -> None:
     taxes = estimate([income(gross)] if D(gross) else [], profile("activ_indep"))
     assert amount(taxes, "tax") == D(tax)
-    assert amount(taxes, "aoam") == D("2527")
-    assert taxes.total == D(tax) + D("2527")  # example D: 5,527 at 200,000
-    assert taxes.figure("cnas").amount is None  # not established: not in the total
+    assert amount(taxes, "aoam") == D("2527") and amount(taxes, "aoam_full") == D("12636")
+    # The fixed social contribution is compulsory for retail traders (one source: flagged).
+    cnas = taxes.figure("cnas")
+    assert cnas.amount == D("22878") and cnas.in_total and cnas.needs_review
+    assert taxes.total == D(tax) + D("2527") + D("22878")  # example D with CNAS: 28,405
+    # The total counts the reduced premium and says what paying after 31 March adds.
+    assert taxes.total_partial and "10.109,00 lei" in taxes.missing_ro[0]
+    assert not taxes.figure("aoam_full").in_total
     assert taxes.figure("ceiling_left").needs_review  # the ceiling itself is unconfirmed
+
+
+def test_retail_pensioner_owes_no_fixed_social_contribution() -> None:
+    taxes = estimate([income(200000)], profile("activ_indep", pensioner=True))
+    assert amount(taxes, "cnas") == 0 and not taxes.figure("cnas").in_total
+    assert taxes.total == D("5527")  # 3,000 + 2,527
 
 
 def test_retail_2027_rate_is_not_confirmed_so_no_tax_is_computed() -> None:
     taxes = estimate([income(200000, date(2027, 5, 1))], profile("activ_indep", 2027))
-    assert taxes.figure("tax").amount is None
+    assert taxes.figure("tax").amount is None and taxes.figure("cnas").amount is None
     assert amount(taxes, "aoam") == D("3160")
     assert taxes.total == D("3160") and taxes.total_partial
     assert "unknown:activ_indep.rate" in {n.code for n in taxes.notes}
+    # The partial total names every figure it leaves out; nothing is reused from 2026.
+    named = " ".join(taxes.missing_ro)
+    assert "impozitul" in named and "contribuția fixă CNAS" in named and "prima AOAM" in named
 
 
 # ------------------------------------------------------------------ patentă
 
 
-def test_patent_shows_the_fixed_cnas_and_gives_no_total() -> None:
+def test_patent_total_is_partial_and_names_what_it_leaves_out() -> None:
     who = profile("patenta")
     fee = expense(600, who, description="patenta luna martie", doc_type="chitanta")
     assert fee.category == books.CAT_PATENT_FEE
@@ -218,16 +235,28 @@ def test_patent_shows_the_fixed_cnas_and_gives_no_total() -> None:
     assert amount(taxes, "cnas_year") == D("22878")
     assert D("1906.50") * 12 == D(22878)
     assert amount(taxes, "patent_fees_paid") == D(600)
-    assert taxes.figure("patent_fee_due").amount is None and taxes.figure("aoam").amount is None
-    assert taxes.total is None and taxes.total_partial
+    assert taxes.figure("patent_fee_due").amount is None  # the fee table is not in the sources
+    # Patent holders are in the reduced AOAM group (one source: flagged).
+    aoam = taxes.figure("aoam")
+    assert aoam.amount == D("2527") and aoam.needs_review and aoam.in_total
+    assert amount(taxes, "aoam_full") == D("12636")
+    # Fees the user recorded + CNAS for 12 months + the reduced premium, labelled partial.
+    assert taxes.total == D(600) + D("22878") + D("2527") and taxes.total_partial
+    named = " ".join(taxes.missing_ro)
+    assert "taxa patentei" in named and "12 luni" in named and "10.109,00 lei" in named
 
 
-def test_patent_pensioner_is_exempt_and_2027_cnas_is_unknown() -> None:
+def test_patent_pensioner_is_exempt_and_2027_amounts_are_unknown() -> None:
     exempt = estimate([income(40000)], profile("patenta", pensioner=True))
     assert amount(exempt, "cnas") == 0 and exempt.figure("cnas_year") is None
+    assert exempt.total == D("2527") and exempt.total_partial
     later = estimate([], profile("patenta", 2027))
     assert later.figure("cnas_year").amount is None and later.figure("cnas_month").amount is None
+    assert later.figure("aoam").amount is None  # 2027: not given for patent holders
     assert "unknown:cnas.fixed_annual" in {n.code for n in later.notes}
+    assert later.total == 0 and later.total_partial
+    named = " ".join(later.missing_ro)
+    assert "contribuția fixă CNAS" in named and "prima AOAM" in named
 
 
 # ------------------------------------------------------------------ întreprinzător individual
@@ -243,6 +272,11 @@ def test_patent_pensioner_is_exempt_and_2027_cnas_is_unknown() -> None:
         ("29800", "0", "12.00"),
         ("20000", "0", "0.00"),  # below the exemption: never negative
         ("50000", "80000", "0.00"),  # a loss year
+        ("359999.99", "0", "39636.00"),  # just under the cap: the exemption still applies
+        ("360000", "0", "43200.00"),  # at the cap: no exemption, flagged
+        ("360000.01", "0", "43200.00"),
+        ("400000", "0", "48000.00"),  # above the cap: 12% of everything
+        ("400000", "50000", "38436.00"),  # net 350,000 is under the cap again
     ],
 )
 def test_individual_entrepreneur_twelve_percent_of_net_after_the_exemption(
@@ -254,17 +288,52 @@ def test_individual_entrepreneur_twelve_percent_of_net_after_the_exemption(
         records.append(expense(spent, who))
     taxes = estimate(records, who)
     assert amount(taxes, "income_tax") == D(tax)
-    assert amount(taxes, "cnas") == D("22878") and amount(taxes, "aoam") == D("12636")
-    assert taxes.total == D(tax) + D("22878") + D("12636")
-    assert taxes.figure("cnas").needs_review  # that an Î.I. falls under the annex: unconfirmed
+    assert amount(taxes, "cnas") == D("22878") and amount(taxes, "aoam") == D("2527")
+    assert taxes.total == D(tax) + D("22878") + D("2527")
+    assert not taxes.figure("cnas").needs_review  # founders are named by the CNAS sources
     assert ("loss" in {n.code for n in taxes.notes}) is (D(spent) > D(gross))
 
 
-def test_example_b_total_and_what_is_flagged() -> None:
+def test_example_b_with_the_reduced_premium_and_what_is_flagged() -> None:
     taxes = estimate([income(300000)], profile("ii"))
-    assert taxes.total == D("67950.00")
+    # Example B's tax and CNAS, with the founder's reduced AOAM premium (2,527 by 31 March)
+    # in place of the full 12,636, which is shown beside it and named on the total line.
+    assert taxes.total == D("57841.00") and taxes.total_partial
+    aoam, full = taxes.figure("aoam"), taxes.figure("aoam_full")
+    assert aoam.needs_review and aoam.in_total and "31 martie" in aoam.label_ro
+    assert full.amount == D("12636") and not full.in_total
+    assert "10.109,00 lei" in taxes.missing_ro[0] and "31 March" in taxes.missing_en[0]
     codes = {n.code for n in taxes.notes if n.review}
-    assert {"ivao", "exemption_cap", "accounting"} <= codes  # the 4% regime is not applied
+    assert {"ivao", "accounting", "ii_exemption", "aoam_group"} <= codes
+
+
+@pytest.mark.parametrize("regime", ["ii", "cet18"])
+def test_the_personal_exemption_is_lost_from_the_360000_cap(regime: str) -> None:
+    who = profile(regime, has_other_insurance=True)
+
+    def tax_at(gross: str) -> books.MdTaxes:
+        return estimate([income(gross)], who)
+
+    under, at, over = tax_at("359999"), tax_at("360000"), tax_at("360001")
+    assert amount(under, "exemption") == D("29700")
+    assert amount(under, "income_tax") == D("39635.88")  # (359,999 − 29,700) × 12%
+    for taxes, gross in ((at, "360000"), (over, "360001")):
+        assert amount(taxes, "exemption") == 0 and taxes.figure("exemption").needs_review
+        assert amount(taxes, "taxable") == D(gross)
+        assert amount(taxes, "income_tax") == (D(gross) * D("0.12")).quantize(D("0.01"))
+    # One leu more of income costs 12% of the whole exemption: 3,564 lei.
+    assert amount(at, "income_tax") - amount(under, "income_tax") == D("3564.12")
+    # Exactly at the cap the boundary wording is unread: said, with what it would change.
+    at_cap = next(n for n in at.notes if n.code == "exemption_at_cap")
+    assert at_cap.review and "3.564,00 lei" in at_cap.text_ro and "exactly" in at_cap.text_en
+    assert {n.code for n in over.notes} >= {"exemption_lost"}
+    assert "exemption_lost" not in {n.code for n in under.notes}
+
+
+def test_2027_has_no_confirmed_cap_so_the_exemption_is_applied_and_flagged() -> None:
+    taxes = estimate([income(500000, date(2027, 2, 2))], profile("cet18", 2027))
+    assert amount(taxes, "exemption") == D("40020") and taxes.figure("exemption").needs_review
+    assert any(n.code == "exemption_cap" and n.review for n in taxes.notes)
 
 
 def test_only_documented_expenses_are_deducted_at_face_value_and_flagged() -> None:
@@ -292,30 +361,52 @@ def test_individual_entrepreneur_2027_uses_the_new_exemption_and_leaves_cnas_out
     assert amount(taxes, "exemption") == D("40020")
     assert amount(taxes, "income_tax") == D("31197.60")  # (300,000 − 40,020) × 12%
     assert taxes.figure("cnas").amount is None
-    assert taxes.total == D("31197.60") + D("12636") and taxes.total_partial
+    assert amount(taxes, "aoam") == D("3160")  # the 2027 reduced premium, flagged
+    assert taxes.total == D("31197.60") + D("3160") and taxes.total_partial
+    assert "contribuția fixă CNAS" in taxes.missing_ro[0]
 
 
 # ------------------------------------------------------------------ CET18
 
 
 @pytest.mark.parametrize(
-    ("gross", "employee", "tax", "total"),
+    ("gross", "used_at_work", "insured", "tax"),
     [
-        ("300000", False, "32436.00", "45072.00"),  # worked example C
-        ("300000", True, "36000.00", "36000.00"),  # employee: no exemption here, no AOAM
-        ("29700", False, "0.00", "12636.00"),
-        ("29701", False, "0.12", "12636.12"),
-        ("10000", False, "0.00", "12636.00"),
-        ("10000", True, "1200.00", "1200.00"),
+        ("300000", False, False, "32436.00"),  # worked example C's tax
+        ("300000", True, True, "36000.00"),  # employee using the exemption at work
+        ("300000", False, True, "32436.00"),  # State-insured, not an employee: exemption
+        ("300000", True, False, "36000.00"),
+        ("29700", False, True, "0.00"),
+        ("29701", False, True, "0.12"),
+        ("10000", False, False, "0.00"),
+        ("10000", True, True, "1200.00"),
     ],
 )
-def test_cet18_twelve_percent_after_the_exemption(gross, employee, tax, total) -> None:
-    taxes = estimate([income(gross)], profile("cet18", has_other_insurance=employee))
+def test_cet18_keeps_the_exemption_and_the_insurance_apart(
+    gross, used_at_work, insured, tax
+) -> None:
+    who = profile("cet18", has_other_insurance=insured, exemption_used_at_work=used_at_work or None)
+    taxes = estimate([income(gross)], who)
     assert amount(taxes, "income_tax") == D(tax)
-    assert taxes.total == D(total)
-    assert (taxes.figure("aoam") is None) is employee
+    assert (taxes.figure("exemption") is None) is used_at_work
     assert amount(taxes, "cnas") == 0
+    aoam = taxes.figure("aoam")
+    if insured:
+        # Already insured (employee or State-insured): no premium, a full total.
+        assert aoam.amount == 0 and not aoam.needs_review
+        assert taxes.total == D(tax) and not taxes.total_partial
+    else:
+        # The premium of an uninsured person is not settled: never added as a figure.
+        assert aoam.amount is None and aoam.needs_review and not aoam.in_total
+        assert taxes.total == D(tax) and taxes.total_partial
+        assert "prima AOAM" in taxes.missing_ro[0] and "AOAM premium" in taxes.missing_en[0]
+        unsettled = next(n for n in taxes.notes if n.code == "aoam_unsettled")
+        assert "12.636 lei" in unsettled.text_ro and "2.527 lei" in unsettled.text_ro
     assert any(n.code == "unregistered" and n.review for n in taxes.notes)
+    assert books.exemption_used_at_work(who) is used_at_work
+    # Romania's salary-level fact is never read for this: setting it changes nothing.
+    other = profile("cet18", has_other_insurance=insured, salary_at_least_6_min_wages=True)
+    assert amount(estimate([income(gross)], other), "exemption") is not None
 
 
 def test_no_regime_and_no_rules_compute_nothing_and_say_so() -> None:
@@ -370,8 +461,12 @@ def test_summary_shows_each_figure_with_its_reference_and_marks(lang: str) -> No
     records = [income(300000), expense(5000, who)]
     book = books.build_fiscal_register(records, who)
     text = summary.year_summary_text(book, books.estimate_taxes(book, who), lang)
-    assert "Moldova 2026" in text and "CF art. 69^25 [C2]" in text
-    assert "[UNCONFIRMED] ⚠" in text and "de verificat" in text
+    assert "Moldova 2026" in text and "\n   CF art. 69^25\n" in text
+    assert "(articol nevăzut) ⚠" in text and "de verificat" in text
+    # No internal confidence tag reaches the user.
+    for tag in ("[C1]", "[C2]", "[UNCONFIRMED]", "UNCONFIRMED"):
+        assert tag not in text
+    assert "(parțial: fără diferența AOAM" in text or "(partial: without the AOAM top-up" in text
     if lang == "ro":
         assert "45.000,00 lei" in text and "900.000,00 lei" in text and "25 aprilie 2026" in text
         assert "Nu schimbă impozitul" in text
@@ -383,6 +478,7 @@ def test_summary_shows_each_figure_with_its_reference_and_marks(lang: str) -> No
 def test_deadlines_for_each_regime_on_new_years_eve_2026() -> None:
     today = date(2026, 12, 31)
     records = [income(100000, date(2026, 12, 10))]
+    cnas_december = (date(2027, 1, 25), D("1906.50"), True)  # monthly, by the 25th: one source
 
     def dated(regime: str, **more):
         items = books.deadlines(records, profile(regime, **more), today)
@@ -391,18 +487,37 @@ def test_deadlines_for_each_regime_on_new_years_eve_2026() -> None:
     # December's single tax: notice by 10 January, payment by 25 January.
     assert dated("antreprenor") == [(date(2027, 1, 25), D("15000.00"), False)]
     assert dated("cet18") == [
-        (date(2027, 3, 31), D("12636"), False),
+        (date(2027, 3, 31), None, False),  # the premium's amount is not settled
         (date(2027, 4, 30), D("8436.00"), False),  # (100,000 − 29,700) × 12%
     ]
-    assert dated("cet18", has_other_insurance=True) == [(date(2027, 4, 30), D("12000.00"), False)]
-    # 25 March returns are unconfirmed dates: shown, flagged.
-    assert dated("ii")[0] == (date(2027, 3, 25), D("8436.00"), True)
-    assert dated("activ_indep") == [
-        (date(2027, 3, 25), D("3000"), True),
-        (date(2027, 3, 31), D("3160"), False),  # the 2027 reduced premium, not 2026's 2,527
+    assert dated("cet18", has_other_insurance=True) == [(date(2027, 4, 30), D("8436.00"), False)]
+    assert dated("cet18", has_other_insurance=True, exemption_used_at_work=True) == [
+        (date(2027, 4, 30), D("12000.00"), False)
     ]
-    assert dated("patenta") == [(date(2027, 3, 31), None, False)]
+    # 25 March returns are unconfirmed dates: shown, flagged.
+    assert dated("ii") == [
+        cnas_december,
+        (date(2027, 3, 25), D("8436.00"), True),
+        (date(2027, 3, 31), D("3160"), True),  # the 2027 reduced premium, not 2026's 2,527
+    ]
+    assert dated("activ_indep") == [
+        cnas_december,
+        (date(2027, 3, 25), D("3000"), True),
+        (date(2027, 3, 31), D("3160"), False),
+    ]
+    assert dated("activ_indep", pensioner=True)[0] == (date(2027, 3, 25), D("3000"), True)
+    assert dated("patenta") == [cnas_december, (date(2027, 3, 31), None, True)]
+    assert dated("patenta", pensioner=True) == [(date(2027, 3, 31), None, True)]
     assert books.deadlines(records, profile("unknown"), today) == ()
+
+
+def test_a_month_without_income_shows_no_amount_to_pay() -> None:
+    who = profile("antreprenor")
+    records = [income(10000, date(2026, 5, 20))]
+    item = books.deadlines(records, who, date(2026, 12, 30))[0]
+    assert item.date == date(2027, 1, 25) and item.amount is None
+    assert "nimic de plătit" in item.label_ro and "nothing to pay" in item.label_en
+    assert "0,00 lei" not in summary.deadlines_text(records, who, date(2026, 12, 30), "ro")
 
 
 def test_single_tax_deadline_moves_with_the_calendar() -> None:
@@ -416,13 +531,27 @@ def test_single_tax_deadline_moves_with_the_calendar() -> None:
     assert january.date == date(2026, 1, 25) and january.amount is None  # December 2025: no rules
     text = summary.deadlines_text(records, who, date(2026, 6, 26), "ro")
     assert "25 iulie 2026" in text and "3.000,00 lei" in text and "⚠ de verificat" in text
+    assert "[C" not in text and "UNCONFIRMED" not in text
     assert "25 July 2026" in summary.deadlines_text(records, who, date(2026, 6, 26), "en")
 
 
 def test_deadlines_in_2027_say_when_an_amount_is_not_confirmed() -> None:
     items = books.deadlines([], profile("patenta", 2027), date(2027, 2, 1))
-    cnas = next(d for d in items if d.date is None)
-    assert cnas.amount is None and "nu este confirmată" in cnas.label_ro and cnas.needs_review
+    cnas = next(d for d in items if "CNAS" in d.label_ro)
+    assert cnas.date == date(2027, 2, 25) and cnas.amount is None
+    assert "nu este confirmată" in cnas.label_ro and cnas.needs_review
     late = books.deadlines([], profile("cet18", 2027), date(2027, 5, 1))
     assert [d.date for d in late] == [date(2028, 3, 31), date(2028, 4, 30)]
     assert "nu am încă regulile anului 2028" in late[0].label_ro  # nothing reused from 2027
+
+
+def test_summary_and_notes_are_never_cut_inside_a_word() -> None:
+    assert summary._clip("unu doi trei patru cinci", 12) == "unu doi …"
+    assert summary._clip("Prima frază. A doua frază este lungă.", 20) == "Prima frază. …"
+    for regime in ("antreprenor", "activ_indep", "patenta", "ii", "cet18"):
+        who = profile(regime)
+        book = books.build_fiscal_register([income(1300000)], who)
+        text = summary.year_summary_text(book, books.estimate_taxes(book, who), "ro")
+        for line in text.split("\n"):
+            if line.endswith("…"):
+                assert line == "…" or line.endswith(" …"), line

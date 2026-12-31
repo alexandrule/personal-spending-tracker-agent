@@ -1,6 +1,7 @@
 """Moldova in the country registry, its exports, and the two countries never mixing."""
 
 import io
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -76,10 +77,16 @@ def test_moldova_is_registered_beside_romania() -> None:
         for r in md.regimes
     )
     assert md.onboarding == ("regime",)
-    assert md.onboarding_by_regime == {"patenta": ("pensioner",), "cet18": ("employee",)}
+    assert md.onboarding_by_regime == {
+        "patenta": ("pensioner",),
+        "activ_indep": ("pensioner",),
+        "cet18": ("insured", "exemption"),
+    }
+    assert md.income_first == ("antreprenor", "activ_indep", "patenta", "cet18")
+    assert countries.get("RO").income_first == ()
     assert md.currency_label("ro") == "lei" and md.currency_label("en") == "MDL"
     assert "nu sfat" in md.regime_help_ro and "not advice" in md.regime_help_en
-    assert "UNCONFIRMED" in md.fx_note_ro and "de verificat" in md.fx_note_ro
+    assert "UNCONFIRMED" not in md.fx_note_ro and "⚠ de verificat" in md.fx_note_ro
     assert md.deadlines_text is not None and md.parse_share is None
     assert getattr(md, "fx_day", None) is None  # the conversion day is not confirmed
 
@@ -110,6 +117,7 @@ def test_the_two_countries_share_no_rules_currency_or_texts() -> None:
     assert md_treatment.category.startswith("md_") and md_treatment.question_ro is None
     assert not ro_treatment.category.startswith("md_")
     assert "69^" in md_treatment.source and "69^" not in ro_treatment.source
+    assert "[" not in md_treatment.source  # the reference only, no confidence tag
     _, _, book, taxes = built("antreprenor")
     text = md.year_summary_text(book, taxes, "ro")
     for romanian_only in ("CASS", "D212", "Declarația unică", "ANAF", "RON"):
@@ -140,7 +148,8 @@ def test_xlsx_has_journal_estimate_and_rules_with_references(regime: str) -> Non
     for figure in taxes.figures:
         row = by_label[figure.label_ro]
         assert row[1] == figure.label_en and row[3] == figure.legal_ref
-        assert row[4] == figure.confidence
+        assert row[4] == (md_export.sources_words(figure.confidence) or None)
+        assert row[4] not in ("C1", "C2", "UNCONFIRMED")
         assert (row[5] == "de verificat / to be checked") is figure.needs_review
         if figure.amount is None:
             assert "necalculat" in row[2]
@@ -148,7 +157,19 @@ def test_xlsx_has_journal_estimate_and_rules_with_references(regime: str) -> Non
             assert D(str(row[2])).quantize(D("0.01")) == figure.amount.quantize(D("0.01"))
     rules_text = " ".join(str(c) for row in cells("Reguli") for c in row if c is not None)
     if regime != "unknown":
-        assert "CF art. 21 alin. (4)" in rules_text and "UNCONFIRMED" in rules_text
+        assert "CF art. 21 alin. (4)" in rules_text
+        assert "neconfirmat / not confirmed" in rules_text
+    # Internal confidence tags never reach an export; a partial total names what it omits.
+    everything = " ".join(
+        str(c) for name in workbook.sheetnames for row in cells(name) for c in row if c is not None
+    )
+    for tag in ("[C1]", "[C2]", "UNCONFIRMED"):
+        assert tag not in everything
+    assert not re.search(r"\bC[12]\b", everything)
+    if taxes.total_partial and taxes.missing_ro:
+        assert f"(parțial: fără {taxes.missing_ro[0]}" in everything
+        assert f"(partial: without {taxes.missing_en[0]}" in everything
+    assert "casei de marcat" not in everything and "casă de marcat" not in everything
 
 
 def test_pdf_and_csv_exports() -> None:
@@ -177,7 +198,8 @@ def test_2027_export_marks_unknown_figures_instead_of_reusing_2026() -> None:
         if c is not None
     )
     assert "necalculat: cifră neconfirmată" in text and "neconfirmat / not confirmed" in text
-    assert "parțial" in text and "3.000,00" not in text
+    assert "(parțial: fără impozitul (cotă neconfirmată)" in text and "3.000,00" not in text
+    assert "UNCONFIRMED" not in text
 
 
 def test_romanian_deadlines_come_from_the_romanian_rule_data() -> None:

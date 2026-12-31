@@ -74,6 +74,9 @@ class Profile:
     pensioner: bool = False
     # Fiscal losses of earlier years still available, in the book currency.
     carried_losses: Decimal = Decimal(0)
+    # The personal exemption was already used at a workplace this year (Moldova, a person
+    # declaring through CET18: it is then not applied again). None: the user was not asked.
+    exemption_used_at_work: bool | None = None
 
 
 @dataclass(frozen=True)

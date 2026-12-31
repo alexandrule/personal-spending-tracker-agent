@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{product_name}}: your freelance books in Moldova, kept from Telegram</title>
+<meta name="description" content="A Telegram bot for independent entrepreneurs and other forms of activity in the Republic of Moldova. Text an income or an expense, in lei or in foreign currency, and see the estimated tax and the dates. 14 days free, then a plan paid in Telegram Stars.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_GB">
+<meta property="og:title" content="{{product_name}}: your freelance books in Moldova, kept from Telegram">
+<meta property="og:description" content="Text what you received or spent. The bot keeps the journal, converts foreign currency to lei at the official BNM rate and shows the estimated tax.">
+<meta name="theme-color" content="#f4f0e6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161c" media="(prefers-color-scheme: dark)">
+<link rel="alternate" hreflang="ro" href="/md">
+<link rel="alternate" hreflang="en" href="/md/en">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314574a'/%3E%3Cpath d='M9 11h14M9 16h14' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M10 22l3 3 6-6.5' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+{{css}}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+
+<header class="wrap top">
+  <a class="brand" href="/md/en" aria-label="{{product_name}}, home page">
+    <svg viewBox="0 0 28 28" aria-hidden="true" focusable="false"><rect x="3.5" y="2.5" width="21" height="23" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    {{product_name}}
+  </a>
+  <div class="top-links">
+    <nav class="country" aria-label="Country">
+      <a href="/en">Romania</a>
+      <span aria-current="true">Moldova</span>
+    </nav>
+    <a class="lang" href="/md" hreflang="ro" lang="ro">Română</a>
+  </div>
+</header>
+
+<main id="content">
+
+  <section class="wrap hero" aria-labelledby="title">
+    <div>
+      <p class="eyebrow">A Telegram bot for freelancers in the Republic of Moldova</p>
+      <h1 id="title"><span>Text the income.</span> <span>See the estimated tax.</span></h1>
+      <p class="lead">Text the bot what you received or spent, in Romanian or in English. It files the amount in your journal of receipts and payments, converts foreign currency to lei at the official rate of the National Bank of Moldova, and shows the estimated tax for your form of activity.</p>
+      <div class="cta-row">
+        <a class="btn" href="{{bot_url}}" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.4 3.3 2.7 10.6c-.9.3-.9 1.5 0 1.8l4.6 1.5 1.8 5.7c.2.7 1.1.9 1.6.4l2.6-2.5 4.6 3.4c.6.4 1.4.1 1.6-.6L22.7 4.5c.2-.8-.6-1.5-1.3-1.2ZM9.7 13.7l8.1-5.3-6.4 6.6-.4 3.3-1.3-4.6Z"/></svg>
+          Open in Telegram
+        </a>
+        <p class="price-note"><strong>14 days free.</strong> Then {{price_stars}} Telegram Stars a month.</p>
+      </div>
+      <p class="audience">For independent entrepreneurs (<span lang="ro">antreprenor independent</span>) in the Republic of Moldova. It also works for independent activity, a patent, an individual entrepreneur, or no registered form, when you file CET18. Working in Romania? <a href="/en">See the page for Romania</a>.</p>
+    </div>
+
+    <div class="slip" role="group" aria-label="Example: from a message to the journal">
+      <p class="slip-label">You type</p>
+      <p class="typed">received 500 EUR from Acme via Payoneer</p>
+      <svg class="slip-arrow" viewBox="0 0 20 26" aria-hidden="true" focusable="false"><path d="M10 2v20M3 15l7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <p class="slip-label">The bot files it in the journal</p>
+      <dl class="entry">
+        <div><dt>Date</dt><dd>2026-12-30</dd></div>
+        <div><dt>Counterparty</dt><dd>Acme</dd></div>
+        <div><dt>Currency and BNM rate</dt><dd>500.00 EUR × 20.0250</dd></div>
+        <div><dt>Receipts</dt><dd>10,012.50 MDL</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="how">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">01</span>
+      <h2 id="how">How it works</h2>
+    </div>
+    <div class="two-col">
+      <ol class="steps">
+        <li>
+          <h3>Say your country and form of activity</h3>
+          <p>At the start you choose Moldova and the form you work under: independent entrepreneur, independent activity, patent, individual entrepreneur, or no registered form. If you do not know, the bot describes the forms in a few lines. It does not recommend one.</p>
+        </li>
+        <li>
+          <h3>Text the income or the expense</h3>
+          <p>In Romanian or in English, the way you would note it for yourself. A photo of the receipt works too. “Lei” means Moldovan lei, and amounts in foreign currency are converted to lei at the official BNM rate. When the bot is not sure, it asks. It does not guess.</p>
+        </li>
+        <li>
+          <h3>See the tax and the dates</h3>
+          <p><span class="cmd">/registru</span> shows the year to date, with the estimate for your form. <span class="cmd">/scadente</span> shows the next dates.</p>
+        </li>
+      </ol>
+
+      <figure class="chat">
+        <div class="chat-bar" aria-hidden="true">
+          <span class="chat-avatar"><svg viewBox="0 0 28 28" focusable="false"><path d="M8 9h12M8 14h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M8.5 19.5l2.5 2.5 5-5.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          <span>
+            <span class="chat-name">{{product_name}}</span><br>
+            <span class="chat-sub">bot</span>
+          </span>
+        </div>
+        <ol class="chat-log">
+          <li class="msg me">
+            <span class="sr-only">You:</span>
+            <p>received 500 EUR from Acme via Payoneer</p>
+            <time>09:30</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">The bot:</span>
+            <p><strong>Filed:</strong> income <span class="num">10,012.50 MDL</span> · 2026-12-30 · <span class="num">500.00 EUR × 20.0250</span> · no. 1</p>
+            <p class="fine">BNM official rate of the day of the operation. Basis: CF art. 21 alin. (4) ⚠ to be checked (<span lang="ro">de verificat</span>)</p>
+            <time>09:30</time>
+          </li>
+          <li class="msg me">
+            <span class="sr-only">You:</span>
+            <p>/registru</p>
+            <time>09:31</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">The bot:</span>
+            <p><strong>Moldova 2026 · Independent entrepreneur (freelancer)</strong> — an estimate, check before paying or filing</p>
+            <p>Gross income: <span class="num">10,012.50 MDL</span></p>
+            <p>Single tax, year to date: <span class="num">1,501.88 MDL</span> (15% of gross income)</p>
+            <p>Left before the <span class="num">1,200,000.00 MDL</span> ceiling: <span class="num">1,189,987.50 MDL</span></p>
+            <p>December 2026: income <span class="num">10,012.50 MDL</span> → tax <span class="num">1,501.88 MDL</span>, pay by 25 January 2027</p>
+            <p class="fine">An estimate: the tax service computes the tax and sends it in the payment notice. The amount on the notice is the one that counts.</p>
+            <time>09:31</time>
+          </li>
+          <li class="msg me">
+            <span class="sr-only">You:</span>
+            <p>/export</p>
+            <time>09:32</time>
+          </li>
+          <li class="msg bot">
+            <span class="sr-only">The bot:</span>
+            <div class="file">
+              <span class="file-ico" aria-hidden="true"><svg viewBox="0 0 20 20" focusable="false"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 17h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span><span class="file-name">registre-2026.xlsx</span><br><span class="file-meta">Excel</span></span>
+            </div>
+            <div class="file">
+              <span class="file-ico" aria-hidden="true"><svg viewBox="0 0 20 20" focusable="false"><path d="M10 3v10M5.5 9 10 13.5 14.5 9M4 17h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              <span><span class="file-name">registre-2026.pdf</span><br><span class="file-meta">PDF</span></span>
+            </div>
+            <time>09:32</time>
+          </li>
+        </ol>
+        <figcaption class="caption">Illustrative, shortened example of a conversation with the bot. The exchange rate in it is indicative.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="get">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">02</span>
+      <h2 id="get">What you get</h2>
+    </div>
+    <div class="two-col">
+      <ul class="gets">
+        <li>
+          <h3>The single tax, month by month</h3>
+          <p>For an independent entrepreneur, <span class="cmd">/registru</span> shows the single tax for each month and for the year to date, how far the income ceiling is, and the date to pay by. Expenses are noted but do not change the tax.</p>
+        </li>
+        <li>
+          <h3>For the other forms, an estimate that states its limits</h3>
+          <p>The bot estimates the income tax and the fixed social (CNAS) and medical (AOAM) amounts it can confirm. A figure it cannot confirm is shown as “not computed: figure not confirmed”. It does not guess.</p>
+        </li>
+        <li>
+          <h3>Journal, dates and export</h3>
+          <p><span class="cmd">/scadente</span> shows the dates. <span class="cmd">/export</span> sends you the journal and the estimate as Excel and PDF. The journal is a working record, not an official form.</p>
+        </li>
+      </ul>
+
+      <figure class="ledger">
+        <div class="ledger-title">Journal of receipts and payments</div>
+        <div class="ledger-scroll">
+          <table>
+            <thead>
+              <tr><th scope="col">Date</th><th scope="col" class="doc-col">Document</th><th scope="col">Description</th><th scope="col" class="n">Receipts</th><th scope="col" class="n">Payments</th></tr>
+            </thead>
+            <tbody>
+              <tr><td class="d">30.12</td><td class="doc-col"></td><td>Income Acme, 500.00 EUR × 20.0250</td><td class="n">10,012.50</td><td class="n"></td></tr>
+              <tr><td class="d">30.12</td><td class="doc-col">Invoice 7</td><td>Income Studio SRL<span class="doc-inline">Invoice 7</span></td><td class="n">9,500.00</td><td class="n"></td></tr>
+              <tr><td class="d">30.12</td><td class="doc-col">Invoice 77</td><td>Hosting, 20.00 USD × 18.7518<span class="doc-inline">Invoice 77</span></td><td class="n"></td><td class="n">375.04</td></tr>
+            </tbody>
+            <tfoot>
+              <tr><td>Total</td><td class="doc-col"></td><td></td><td class="n">19,512.50</td><td class="n">375.04</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <figcaption class="caption">Illustrative extract. Amounts are in Moldovan lei (MDL).</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap section" aria-labelledby="price">
+    <div class="section-head">
+      <span class="section-no" aria-hidden="true">03</span>
+      <h2 id="price">Price and limits</h2>
+    </div>
+    <div class="two-col">
+      <div class="price">
+        <p class="price-free">14 days free, then</p>
+        <p class="price-big">{{price_stars}} <small>Telegram Stars a month</small></p>
+        <p>The plan is paid inside Telegram, in Telegram Stars. Your card details never reach us.</p>
+        <p class="compare">The bot does not do an accountant’s work. It keeps your records up to date and shows you an estimate.</p>
+        <a class="btn" href="{{bot_url}}" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M21.4 3.3 2.7 10.6c-.9.3-.9 1.5 0 1.8l4.6 1.5 1.8 5.7c.2.7 1.1.9 1.6.4l2.6-2.5 4.6 3.4c.6.4 1.4.1 1.6-.6L22.7 4.5c.2-.8-.6-1.5-1.3-1.2ZM9.7 13.7l8.1-5.3-6.4 6.6-.4 3.3-1.3-4.6Z"/></svg>
+          Open in Telegram
+        </a>
+      </div>
+
+      <div class="limits">
+        <h3>What it is not</h3>
+        <ul>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>It is not an accountant or a tax adviser. What it shows is an estimate, not tax advice.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>It does not pay or file anything for you. Check the figures before you pay or file a return.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>For an independent entrepreneur, the tax service (SFS) computes the tax. The amount on its payment notice is the one that counts.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Rules marked “to be checked” (<span lang="ro">de verificat</span>) are not confirmed yet. Figures the bot does not have are used in no computation.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>It cannot read messages in Russian yet.</span>
+          </li>
+        </ul>
+
+        <h3>Your data stays yours</h3>
+        <ul>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Export it at any time with <span class="cmd">/datele_mele</span>.</span>
+          </li>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Delete your account at any time with <span class="cmd">/sterge_cont</span>.</span>
+          </li>
+          <li class="yes">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Both keep working after the trial ends.</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap foot">
+  <p>{{product_name}} is a Telegram bot that keeps a record of the receipts and payments of your activity in the Republic of Moldova. It does not replace an accountant or a tax adviser.</p>
+  <nav aria-label="Legal">
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="/md" hreflang="ro" lang="ro">Română</a>
+  </nav>
+  <nav class="country" aria-label="Choose the country">
+    <span class="country-label">Country:</span>
+    <a href="/en">Romania</a>
+    <span aria-current="true">Republic of Moldova</span>
+  </nav>
+</footer>
+</body>
+</html>

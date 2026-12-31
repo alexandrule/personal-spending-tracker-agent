@@ -13,7 +13,7 @@ from app.pfa.types import Profile, Record
 
 MAX_LENGTH = 3500  # Telegram accepts 4096 characters in one message
 MAX_REVIEW_NOTES = 4
-NOTE_LENGTH = 220
+NOTE_LENGTH = 260
 
 
 def _lang(lang: str) -> str:
@@ -29,9 +29,21 @@ def review_mark(lang: str) -> str:
     return "⚠ to be checked (de verificat)" if lang == "en" else "⚠ de verificat"
 
 
-def basis(legal_ref: str, confidence: str, review: bool, lang: str) -> str:
-    text = legal_ref + (f" [{confidence}]" if confidence and confidence != "—" else "")
-    return f"{text} {review_mark(lang)}" if review else text
+def basis(legal_ref: str, review: bool, lang: str) -> str:
+    """The legal reference as the user reads it, with the mark only when not confirmed."""
+    return f"{legal_ref} {review_mark(lang)}" if review else legal_ref
+
+
+def total_label(taxes: MdTaxes, lang: str) -> str:
+    """ "Total estimat pe an", saying on the same line what a partial total leaves out."""
+    en = lang == "en"
+    label = "Estimated total for the year" if en else "Total estimat pe an"
+    if not taxes.total_partial:
+        return label
+    missing = taxes.missing_en if en else taxes.missing_ro
+    if not missing:
+        missing = ("unconfirmed figures",) if en else ("cifrele neconfirmate",)
+    return label + (" (partial: without " if en else " (parțial: fără ") + "; ".join(missing) + ")"
 
 
 def figure_line(figure: Figure, lang: str) -> str:
@@ -48,11 +60,18 @@ def figure_line(figure: Figure, lang: str) -> str:
     line = f"{label}: {value}"
     if note and figure.amount is not None and len(note) <= 90:
         line += f" ({note})"
-    return f"{line}\n   {basis(figure.legal_ref, figure.confidence, figure.needs_review, lang)}"
+    return f"{line}\n   {basis(figure.legal_ref, figure.needs_review, lang)}"
 
 
 def _clip(text: str, limit: int = NOTE_LENGTH) -> str:
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    """Shorten at the end of a sentence when there is one, else at a word, never inside one."""
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    stop = head.rfind(". ")
+    if stop >= limit // 3:
+        return head[: stop + 1] + " …"
+    return head[: head.rfind(" ")].rstrip(" ,;:") + " …"
 
 
 def note_line(note: Note, lang: str) -> str:
@@ -88,14 +107,7 @@ def year_summary_text(book: MdBook, taxes: MdTaxes, lang: str = "ro") -> str:
                     f"{money(month.tax, lang)}, de plătit până la {due}"
                 )
     if taxes.total is not None:
-        total = "Estimated total for the year" if en else "Total estimat pe an"
-        if taxes.total_partial:
-            total += (
-                " (partial: unconfirmed figures left out)"
-                if en
-                else " (parțial: fără cifrele neconfirmate)"
-            )
-        lines.append(f"{total}: {money(taxes.total, lang)}")
+        lines.append(f"{total_label(taxes, lang)}: {money(taxes.total, lang)}")
     plain = [note for note in taxes.notes if not note.review]
     review = [note for note in taxes.notes if note.review]
     lines += [note_line(note, lang) for note in plain]
@@ -119,7 +131,7 @@ def year_summary_text(book: MdBook, taxes: MdTaxes, lang: str = "ro") -> str:
     )
     text = "\n".join(lines)
     if len(text) >= MAX_LENGTH:
-        text = text[: MAX_LENGTH - 2].rstrip() + "…"
+        text = text[:MAX_LENGTH].rsplit("\n", 1)[0] + "\n…"
     return text
 
 
@@ -132,7 +144,7 @@ def deadline_line(item: Deadline, lang: str) -> str:
     line = f"• {when}: {label}"
     if item.amount is not None:
         line += f" — {money(item.amount, lang)}"
-    return f"{line}\n   {basis(item.legal_ref, item.confidence, item.needs_review, lang)}"
+    return f"{line}\n   {basis(item.legal_ref, item.needs_review, lang)}"
 
 
 def deadlines_text(

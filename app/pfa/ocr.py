@@ -118,7 +118,8 @@ _PROMPT = (
     '"seller" (string or null), "seller_tax_id" (CIF/CUI as printed, string or null), '
     '"date" (document date as YYYY-MM-DD or null), "total" (number: the TOTAL paid, VAT '
     "included; not the subtotal, not the change, not the cash handed over; null if "
-    'unreadable), "currency" (ISO code, usually "RON"), "vat_total" (number or null), '
+    'unreadable), "currency" (as printed: "lei" when the document only says lei, otherwise '
+    'the ISO code it names, such as "RON", "MDL" or "EUR"), "vat_total" (number or null), '
     '"payment" ("cash", "bank" or null), "doc_type" ("bon", "factura" or "chitanta"), '
     '"doc_number" (string or null), "buyer_tax_id" (the buyer fiscal code if printed, else '
     "null). Use null for anything you cannot read. Never guess a digit."
@@ -386,8 +387,8 @@ async def read_receipt_image(
     Romania, "MDL" for Moldova). The receipt readers report lei as RON; for another
     meaning the entries are relabelled here, except a document whose own text says "RON"
     or "lei românești": that one stays in RON and the caller converts it.
-    Limit: a vision model answers only a currency code, so its "RON" cannot be told from
-    bare "lei" and is relabelled.
+    A vision model is asked for the currency as printed: its "lei" is relabelled, its
+    explicit "RON" stays RON.
     """
     result = await _read_receipt_image(image_bytes, mime, today, engines)
     wanted = (lei_means or "RON").strip().upper()
@@ -403,9 +404,19 @@ async def read_receipt_image(
 
 
 def _text_says_ron(raw: str) -> bool:
-    """The entry came from OCR text (not a vision model's JSON answer) that names RON."""
+    """The document itself names RON: in its OCR text, or as the currency a vision model
+    read from it (the model answers "lei" for a document that only says lei)."""
     text = (raw or "").lstrip()
-    return bool(text) and not text.startswith("{") and names_ron_explicitly(text)
+    if not text:
+        return False
+    if not text.startswith("{"):
+        return names_ron_explicitly(text)
+    try:
+        answer = json.loads(text)
+    except ValueError:
+        return False
+    currency = answer.get("currency") if isinstance(answer, dict) else None
+    return isinstance(currency, str) and names_ron_explicitly(currency)
 
 
 async def _read_receipt_image(

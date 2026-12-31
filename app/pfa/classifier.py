@@ -21,7 +21,7 @@ from app.pfa.rules import (
     load_rules,
     normalize_text,
 )
-from app.pfa.rules_money import fmt_en, fmt_percent, fmt_ro
+from app.pfa.rules_money import fmt_en, fmt_percent, fmt_ro, round_lei
 from app.pfa.types import Entry, Profile, Treatment
 
 ZERO = Decimal(0)
@@ -29,6 +29,8 @@ ONE = Decimal(1)
 LOW_CONFIDENCE = Decimal("0.600")
 PERSONAL_CATEGORY = "personale"
 INCOME_CATEGORY = "venit"
+
+PERSONAL_PAID_SOURCE = "Cod fiscal art. 68 alin. (7) lit. a); OMFP 170/2015 cap. V"
 
 ANSWERS = {
     "business": "business",
@@ -47,6 +49,10 @@ ANSWERS = {
 }
 LIFE_PREFIX = "life:"  # "life:3": the useful life in years chosen for a fixed asset
 DROP = "drop"  # the choice "do not file it"; handled by the bot, never by apply_answer
+# "Personal, paid from the PFA's cash or bank account": a movement of the business's money,
+# filed in the journal as a non-deductible payment (OMFP 170/2015 cap. V).
+PAID_FROM_BUSINESS = "private_pfa"
+CATEGORY_PREFIX = "category:"  # "category:contributie_profesionala": the reading chosen
 MAX_LIFE_CHOICES = 8
 
 
@@ -73,6 +79,17 @@ class ClassifiedTreatment(Treatment):
     put_into_use: date | None = None
     entry_value: Decimal | None = None  # the amount compared with the fixed-asset threshold
     no_document: bool = False  # the user said there is no supporting document
+    # Personal spending paid from the PFA's money: in the journal, never deductible.
+    paid_from_business: bool = False
+    # VAT payer: the VAT taken out of an amount stated "cu TVA" (None: stated by the user or
+    # not known), whether it was computed from a rate, and whether it is unknown.
+    vat_amount: Decimal | None = None
+    vat_computed: bool = False
+    vat_rate: Decimal | None = None
+    vat_unknown: bool = False
+    # Short lines the bot shows under the filed record (Romanian, English).
+    reply_notes_ro: tuple[str, ...] = ()
+    reply_notes_en: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -132,9 +149,49 @@ def _hint_patterns(year: int) -> dict[str, tuple[re.Pattern[str], ...]]:
     business = (*rules.hints.get("business_ro", ()), *rules.hints.get("business_en", ()))
     personal = (*rules.hints.get("personal_ro", ()), *rules.hints.get("personal_en", ()))
     groups = {"business": business, "personal": personal}
-    for name in ("mixed", "no_document"):
+    for name in ("mixed", "no_document", "family", "vat_included", "vat_extra", "no_vat"):
         groups[name] = (*rules.hints.get(f"{name}_ro", ()), *rules.hints.get(f"{name}_en", ()))
     return {name: tuple(_pattern(word) for word in words) for name, words in groups.items()}
+
+
+@lru_cache(maxsize=8)
+def _variant_patterns(year: int) -> dict[str, dict[str, tuple[re.Pattern[str], ...]]]:
+    """Per category with a second reading: the words that settle it either way."""
+    out: dict[str, dict[str, tuple[re.Pattern[str], ...]]] = {}
+    for category in load_rules(year).categories.values():
+        if category.variant is None:
+            continue
+        out[category.key] = {
+            side: tuple(
+                _pattern(word, lang)
+                for lang in ("ro", "en")
+                for word in category.variant.get(f"{side}_words_{lang}", ())
+            )
+            for side in ("other", "this")
+        }
+    return out
+
+
+# "folosită și, uneori, personal", "for work and sometimes for the family": mixed use.
+_AND_PERSONAL = re.compile(
+    r"(?<![a-z0-9])(?:si|and|dar si|cat si|but also|also|as well as)(?: [a-z0-9]+){0,4}? "
+    r"(?:personal[a-z]*|famili[a-z]*|privat[a-z]*|family|private[a-z]*)(?![a-z0-9])"
+)
+_VAT_RATE = re.compile(
+    r"(?:tva|vat)(?: inclus[aă]?| included| incl\.?)?\W{0,3}(?:de |of |la |at )?(\d{1,2})\s?"
+    r"(?:%|la suta|percent)"
+    r"|(\d{1,2})\s?(?:%|la suta|percent)\s?(?:tva|vat)"
+)
+# "am scos 500 lei din cont pentru mine", "took 300 out for myself": the owner takes money
+# out of the business. The words between the verb and "pentru mine" are the amount.
+_OWNER_WITHDRAWAL = re.compile(
+    r"(?<![a-z0-9])(?:scos|retras|ridicat|luat|transferat|virat|mutat|withdrew|withdrawn"
+    r"|took out|took|drew|transferred|moved)(?: [a-z0-9]+){0,8}? "
+    r"(?:pentru mine|pentru uz personal|in interes personal|pentru cheltuieli personale"
+    r"|pentru familie|pentru acasa|in contul (?:meu )?personal|for myself|for me"
+    r"|for personal use|to my personal account|for the family)(?![a-z0-9])"
+)
+_VAT_PLUS = re.compile(r"\+\s?(?:tva|vat)\b")
 
 
 def _entry_text(entry: Entry) -> str:
@@ -175,6 +232,12 @@ _SHARE_WORDS = (
 )
 _PERCENT = re.compile(r"(\d{1,3})(?:[.,](\d{1,2}))?\s*(?:%|la suta|procente|percent)")
 _FRACTION = re.compile(r"(?<![\d/.])([1-9])\s*/\s*([2-9]|10)(?![\d/.])")
+# "12 mp din 60 mp", "15 sqm out of 75": the part of the surface used for the activity.
+_SURFACE = re.compile(
+    r"(?<![\d.,])(\d{1,4}(?:[.,]\d{1,2})?) ?(?:mp|m2|m²|metri p[aă]tra[tț]i|sqm|sq m"
+    r"|square met(?:er|re)s) (?:din(?: cei| cele| totalul de)?|of|out of|dintr-un total de) "
+    r"(\d{1,4}(?:[.,]\d{1,2})?)"
+)
 _NOT_A_SHARE = re.compile(r"(?:tva|vat|reducere|discount|dobanda|interest|comision)\W{0,3}$")
 _PERSONAL_AFTER = re.compile(r"^\W{0,3}(?:\w+\W+){0,2}?personal")
 _BUSINESS_AFTER = re.compile(
@@ -200,6 +263,11 @@ def share_in_text(text: str) -> Decimal | None:
     for pattern, value in _SHARE_WORDS:
         if pattern.search(plain):
             return value
+    surface = _SURFACE.search(raw)
+    if surface:
+        part, whole = (Decimal(g.replace(",", ".")) for g in surface.groups())
+        if ZERO < part < whole:
+            return (part / whole).quantize(Decimal("0.0001"))
     fraction = _FRACTION.search(raw)
     if fraction:
         top, bottom = int(fraction.group(1)), int(fraction.group(2))
@@ -281,14 +349,21 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
     everything = _hint_text(entry)
     matches = _best_matches(text, rules.tax_year)
     hints = _hint_patterns(rules.tax_year)
+    entry, vat = _vat_from_text(entry, profile, rules, hints, everything)
     stated_share = share_in_text(entry.raw or entry.description or "")
     says_business = any(p.search(everything) for p in hints["business"])
-    says_mixed = stated_share is not None or any(p.search(everything) for p in hints["mixed"])
+    says_mixed = (
+        stated_share is not None
+        or any(p.search(everything) for p in hints["mixed"])
+        or bool(_AND_PERSONAL.search(everything))
+    )
+    says_family = any(p.search(everything) for p in hints["family"])
     # "și personal" is mixed use, not personal use.
     says_personal = not says_mixed and any(p.search(everything) for p in hints["personal"])
     no_document = any(p.search(everything) for p in hints["no_document"])
     value = _entry_value(entry, profile)
 
+    variant_asked = False
     if not matches:
         if says_personal and not says_business:
             category = rules.categories.get(PERSONAL_CATEGORY, rules.categories[FALLBACK_UNKNOWN])
@@ -300,6 +375,17 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
     else:
         top = _prefer_barred(matches, rules, says_business and not says_personal)
         category = rules.categories[top.category]
+        if category.deductibility != "none" or category.ask_business_use:
+            # The name of a professional body beats the general word "cotizație".
+            named = next((m for m in matches if rules.categories[m.category].priority), None)
+            if named is not None:
+                top, category = named, rules.categories[named.category]
+        if category.variant is not None:
+            sides = _variant_patterns(rules.tax_year)[category.key]
+            if any(p.search(everything) for p in sides["other"]):
+                category = rules.categories[category.variant["category"]]
+            elif not any(p.search(everything) for p in sides["this"]):
+                variant_asked = True
         if category.asset_class and value < rules.fixed_asset_threshold:
             # "toner imprimantă", "hârtie imprimantă": the supply, not the machine.
             supply = next(
@@ -315,6 +401,11 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
         if ambiguous:
             confidence = Decimal("0.500")
 
+    if _OWNER_WITHDRAWAL.search(everything) and (not matches or category.personal):
+        withdrawal = next((c for c in rules.categories.values() if c.journal_only), None)
+        if withdrawal is not None:
+            category, confidence, variant_asked = withdrawal, Decimal("0.900"), False
+
     treatment = _from_category(rules, category, confidence)
     treatment = replace(
         treatment,
@@ -327,7 +418,16 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
     treatment = _apply_fixed_asset(treatment, rules, category, entry, profile)
     business_only = says_business and not says_personal and not says_mixed
 
-    if category.personal and business_only and category.business_category:
+    if category.journal_only:
+        # An owner withdrawal or a loan instalment: money of the business that went out.
+        # Filed in the journal as non-deductible, whatever the other words say.
+        pass
+    elif category.own_use_capped:
+        # Deductible within its cap although paid for the taxpayer's own personal purpose;
+        # only the taxpayer's own (not a family member's) counts.
+        if says_family and not says_business:
+            treatment = _looks_personal(treatment, own_use=True)
+    elif category.personal and business_only and category.business_category:
         # A gift "for clients": the business reading of a personal word (protocol).
         treatment = _answer(treatment, "business", None, rules)
     elif category.personal or (says_personal and not says_business):
@@ -340,9 +440,13 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
     elif business_only and category.ask_business_use and category.hints_resolve:
         treatment = _answer(treatment, "business", None, rules)
 
+    if variant_asked and treatment.question_ro is None:
+        treatment = _ask_variant(treatment, category)
     treatment = _apply_cap_start(treatment, rules, entry)
     if no_document and not treatment.personal_use:
         treatment = _without_document(treatment)
+    if vat is not None:
+        treatment = replace(treatment, **vat)
 
     if treatment.confidence < LOW_CONFIDENCE and treatment.question_ro is None:
         treatment = replace(
@@ -365,8 +469,49 @@ def classify(entry: Entry, profile: Profile) -> ClassifiedTreatment:
     return _with_text(_ask_life(treatment, rules), rules)
 
 
-def _looks_personal(treatment: ClassifiedTreatment) -> ClassifiedTreatment:
-    """Personal spending: nothing is deducted and the bot files it only if the user insists."""
+_PAID_HOW_RO = (
+    "Dacă ai plătit-o din contul sau din casa PFA, o trec în Registrul-jurnal ca plată "
+    "nedeductibilă (bani ai activității folosiți personal); dacă ai plătit-o din banii tăi "
+    "personali, nu o trec deloc."
+)
+_PAID_HOW_EN = (
+    "If you paid it from the PFA's bank account or cash, I file it in the journal as a "
+    "non-deductible payment (business money used personally); if you paid it from your own "
+    "money, I do not file it at all."
+)
+_PERSONAL_CHOICES = (
+    (PAID_FROM_BUSINESS, "Personală, plătită din banii PFA", "Personal, paid from PFA money"),
+    (DROP, "Personală, plătită din bani personali", "Personal, paid from my own money"),
+)
+
+
+def _looks_personal(treatment: ClassifiedTreatment, own_use: bool = False) -> ClassifiedTreatment:
+    """Personal spending: nothing is deducted. Three answers: it was for the activity (the
+    category's own rules then apply), personal but paid from the PFA's money (filed in the
+    journal, non-deductible), or personal and paid privately (not filed).
+
+    ``own_use``: a capped deduction that only the taxpayer's own subscription or policy gets.
+    """
+    if own_use:
+        question_ro = (
+            f"«{treatment.label_ro}» se deduce (în plafon) doar pentru titular, nu pentru "
+            f"familie. Este al tău? {_PAID_HOW_RO}"
+        )
+        question_en = (
+            f"'{treatment.label_en}' is deductible (within its cap) only for the taxpayer, "
+            f"not for the family. Is it yours? {_PAID_HOW_EN}"
+        )
+        first = ("business", "Este al meu (titular)", "It is mine (the taxpayer)")
+    else:
+        question_ro = (
+            f"Pare o cheltuială personală ({treatment.label_ro}): nu se deduce. A fost "
+            f"totuși pentru activitate? {_PAID_HOW_RO}"
+        )
+        question_en = (
+            f"This looks like personal spending ({treatment.label_en}): it is not "
+            f"deductible. Was it for the business after all? {_PAID_HOW_EN}"
+        )
+        first = ("business", "E pentru activitate", "It is for the business")
     return replace(
         treatment,
         deductibility="none",
@@ -374,21 +519,73 @@ def _looks_personal(treatment: ClassifiedTreatment) -> ClassifiedTreatment:
         cap_key=None,
         personal_use=True,
         needs_share=False,
-        question_ro=(
-            f"Pare o cheltuială personală ({treatment.label_ro}). Cheltuielile personale nu "
-            "sunt operațiuni ale activității, așa că nu o trec în registru. A fost totuși "
-            "pentru activitate?"
-        ),
-        question_en=(
-            f"This looks like personal spending ({treatment.label_en}). Personal spending is "
-            "not a business operation, so I will not file it. Was it for the business after "
-            "all?"
-        ),
+        question_ro=question_ro,
+        question_en=question_en,
+        choices=(first, *_PERSONAL_CHOICES),
+    )
+
+
+def _ask_variant(treatment: ClassifiedTreatment, category: Category) -> ClassifiedTreatment:
+    """Two readings of the same words (voluntary dues or a mandatory contribution): ask."""
+    variant = category.variant or {}
+    return replace(
+        treatment,
+        share=ZERO,
+        question_ro=variant["question_ro"],
+        question_en=variant["question_en"],
         choices=(
-            ("business", "E pentru activitate", "It is for the business"),
-            (DROP, "Nu trece în registru", "Do not file it"),
+            (f"{CATEGORY_PREFIX}{variant['category']}", variant["other_ro"], variant["other_en"]),
+            (f"{CATEGORY_PREFIX}{category.key}", variant["this_ro"], variant["this_en"]),
         ),
     )
+
+
+def _vat_from_text(
+    entry: Entry,
+    profile: Profile,
+    rules: Rules,
+    hints: dict[str, tuple[re.Pattern[str], ...]],
+    everything: str,
+) -> tuple[Entry, dict[str, object] | None]:
+    """VAT payer: the VAT inside an amount stated "cu TVA" / "with VAT".
+
+    Deducted VAT is not an expense (OMFP 3254/2017 art. 5 alin. (6)), so the net amount is
+    what counts. With no VAT amount in the message it is computed from the rate stated, or
+    from the standard rate (Cod fiscal art. 291 alin. (1)), and marked to be checked; with
+    no word about VAT at all nothing is assumed and the entry is marked instead.
+    Returns the entry (with the VAT filled in when computed) and the marks for the treatment.
+    """
+    if not profile.vat_payer or entry.kind != "expense":
+        return entry, None
+    if (entry.currency or "RON").upper() not in ("RON", "LEI"):
+        return entry, None
+    if any(p.search(everything) for p in hints["no_vat"]):
+        return entry, None
+    raw = (entry.raw or entry.description or "").lower()
+    included = any(p.search(everything) for p in hints["vat_included"])
+    extra = any(p.search(everything) for p in hints["vat_extra"]) or bool(_VAT_PLUS.search(raw))
+    if not included or extra:
+        if entry.vat_amount is None:
+            return entry, {"vat_unknown": True}
+        return entry, None
+    standard = Decimal(str(rules.raw["vat"]["standard_rate"]["rate"]))
+    reduced = Decimal(str(rules.raw["vat"]["reduced_rate"]["rate"]))
+    rate = standard
+    stated = _VAT_RATE.search(raw)
+    if stated:
+        value = Decimal(stated.group(1) or stated.group(2)) / Decimal(100)
+        if value in (standard, reduced):
+            rate = value
+    computed = round_lei(entry.amount * rate / (ONE + rate))
+    if entry.vat_amount is None:
+        entry = replace(entry, vat_amount=computed)
+    elif entry.vat_amount != computed:
+        return entry, None  # the user gave the VAT amount: nothing was computed
+    return entry, {
+        "vat_amount": computed,
+        "vat_computed": True,
+        "vat_rate": rate,
+    }
 
 
 def _apply_cap_start(
@@ -584,13 +781,50 @@ def apply_answer(
     if (answer or "").startswith(LIFE_PREFIX):
         result = _life_chosen(current, answer[len(LIFE_PREFIX) :], rules)
         return _with_text(result, rules)
-    key = ANSWERS.get(normalize_text(answer))
+    if (answer or "").startswith(CATEGORY_PREFIX):
+        result = _category_chosen(current, answer[len(CATEGORY_PREFIX) :], rules)
+        return _with_text(_ask_life(result, rules), rules)
+    key = (
+        PAID_FROM_BUSINESS if answer == PAID_FROM_BUSINESS else ANSWERS.get(normalize_text(answer))
+    )
     if key is None:
         raise ValueError(f"Unknown answer {answer!r}: expected business, mixed or personal")
     result = _answer(current, key, share, rules)
     if current.no_document and not result.personal_use:
         result = _without_document(result)
     return _with_text(_ask_life(result, rules), rules)
+
+
+def _category_chosen(treatment: ClassifiedTreatment, key: str, rules: Rules) -> ClassifiedTreatment:
+    """One of the two readings offered by ``_ask_variant`` (never any other category)."""
+    current = rules.categories.get(treatment.category)
+    offered = {treatment.category}
+    if current is not None and current.variant is not None:
+        offered.add(current.variant["category"])
+    offered |= {
+        other.key
+        for other in rules.categories.values()
+        if other.variant is not None and other.variant["category"] == treatment.category
+    }
+    if key not in offered or key not in rules.categories:
+        raise ValueError(f"Unknown category choice {key!r}")
+    target = rules.categories[key]
+    return replace(
+        treatment,
+        category=target.key,
+        label_ro=target.label_ro,
+        label_en=target.label_en,
+        deductibility=target.deductibility,  # type: ignore[arg-type]
+        share=target.default_share,
+        cap_key=target.cap_key,
+        source=target.legal_ref,
+        rule_confidence=target.confidence,
+        needs_review=target.needs_review,
+        confidence=Decimal("0.950"),
+        question_ro=None,
+        question_en=None,
+        choices=(),
+    )
 
 
 def _life_chosen(treatment: ClassifiedTreatment, text: str, rules: Rules) -> ClassifiedTreatment:
@@ -665,9 +899,51 @@ def _answer(
         )
     if answer == "service":
         return replace(answered, deductibility="full", share=ONE, cap_key=None)
+    if answer == PAID_FROM_BUSINESS:
+        # Personal, but paid from the PFA's money: a payment of the business that is not an
+        # expense. In the journal, never deducted.
+        return replace(
+            answered,
+            deductibility="none",
+            share=ZERO,
+            cap_key=None,
+            paid_from_business=True,
+            source=PERSONAL_PAID_SOURCE,
+            rule_confidence="CONFIRMED",
+            needs_review=False,
+        )
     if answer == "personal":
-        # Personal use: not deductible, and not an operation of the business at all.
-        return replace(answered, deductibility="none", share=ZERO, cap_key=None, personal_use=True)
+        # Personal use is never deductible. Whether it is filed at all depends on whose
+        # money paid for it: one more tap.
+        return replace(
+            answered,
+            deductibility="none",
+            share=ZERO,
+            cap_key=None,
+            personal_use=True,
+            question_ro=f"Cheltuială personală: nu se deduce. {_PAID_HOW_RO}",
+            question_en=f"Personal spending: not deductible. {_PAID_HOW_EN}",
+            choices=_PERSONAL_CHOICES,
+        )
+    if answer == "business" and treatment.personal_use and not category.personal:
+        # "It is for the activity" after the "looks personal" question: the category's own
+        # rules apply again (vehicle 50% question, share question, cap, depreciation),
+        # never 100% by default.
+        restored = replace(
+            answered,
+            deductibility="depreciation" if is_asset else category.deductibility,
+            share=ONE if is_asset else category.default_share,
+            cap_key=None if is_asset else category.cap_key,
+        )
+        if category.ask_business_use:
+            return replace(
+                restored,
+                confidence=Decimal("0.900"),
+                question_ro=category.question_ro,
+                question_en=category.question_en,
+            )
+        if category.cap_key or category.journal_only:
+            return restored
 
     barred = category.deductibility == "none" and not category.ask_business_use
     if barred and not category.personal:
@@ -819,6 +1095,42 @@ def _with_text(treatment: ClassifiedTreatment, rules: Rules) -> ClassifiedTreatm
             "you state it. Remove the record and send it again with the life, for example "
             "'machine 8000 lei invoice, depreciation 5 years'."
         )
+    reply_ro: list[str] = []
+    reply_en: list[str] = []
+    if treatment.paid_from_business:
+        reply_ro.append(
+            "Plată personală din banii PFA: trecută în Registrul-jurnal, nedeductibilă "
+            "(nu intră în Registrul de evidență fiscală)."
+        )
+        reply_en.append(
+            "Personal payment from the PFA's money: filed in the journal, not deductible "
+            "(it does not enter the fiscal register)."
+        )
+    might_deduct = treatment.deductibility != "none" or (
+        treatment.question_ro is not None and not treatment.personal_use
+    )
+    if might_deduct and treatment.vat_computed and treatment.vat_amount is not None:
+        net = treatment.entry_value
+        rate = fmt_percent(treatment.vat_rate or ZERO)
+        rate_en = fmt_percent(treatment.vat_rate or ZERO, "en")
+        ro = f"Plătitor de TVA: din suma cu TVA am scos TVA {fmt_ro(treatment.vat_amount)} lei"
+        en = f"VAT payer: I took VAT of {fmt_en(treatment.vat_amount)} lei out of the amount"
+        ro += f" (cota {rate})"
+        en += f" (rate {rate_en})"
+        if net is not None:
+            ro += f"; cheltuiala este {fmt_ro(net)} lei"
+            en += f"; the expense is {fmt_en(net)} lei"
+        ro += ". Verifică pe factură cota și dreptul de deducere."
+        en += ". Check the rate and the right to deduct on the invoice."
+        reply_ro.append(ro)
+        reply_en.append(en)
+        treatment = replace(treatment, needs_review=True)
+    elif might_deduct and treatment.vat_unknown:
+        reply_ro.append(rules.vat["unknown"].note_ro)
+        reply_en.append(rules.vat["unknown"].note_en)
+        treatment = replace(treatment, needs_review=True)
+    notes_ro.extend(reply_ro)
+    notes_en.extend(reply_en)
     if treatment.needs_review:
         notes_ro.append(
             "De verificat: regula nu este confirmată pe textul oficial sau depinde de o "
@@ -834,6 +1146,8 @@ def _with_text(treatment: ClassifiedTreatment, rules: Rules) -> ClassifiedTreatm
         explanation_en=" ".join([head_en, *notes_en]),
         notes_ro=tuple(notes_ro),
         notes_en=tuple(notes_en),
+        reply_notes_ro=tuple(reply_ro),
+        reply_notes_en=tuple(reply_en),
     )
 
 
@@ -894,14 +1208,17 @@ def _asset_notes(treatment: ClassifiedTreatment, rules: Rules) -> tuple[list[str
     ro: list[str] = []
     en: list[str] = []
     if treatment.deductibility == "depreciation" and asset is not None:
+        years = treatment.useful_life_years or asset.default_life_years
+        chosen_ro = "durata aleasă de tine" if treatment.useful_life_years else "durata o alegi tu"
+        chosen_en = "the life you chose" if treatment.useful_life_years else "you choose the life"
         ro.append(
-            f"Amortizare liniară pe {asset.default_life_years} ani (interval din catalog: "
-            f"{asset.life_years_min}–{asset.life_years_max} ani; durata o alegi tu), începând cu "
+            f"Amortizare liniară pe {years} ani (interval din catalog: "
+            f"{asset.life_years_min}–{asset.life_years_max} ani; {chosen_ro}), începând cu "
             "luna următoare punerii în funcțiune."
         )
         en.append(
-            f"Straight-line depreciation over {asset.default_life_years} years (catalogue range: "
-            f"{asset.life_years_min}–{asset.life_years_max} years; you choose the life), starting "
+            f"Straight-line depreciation over {years} years (catalogue range: "
+            f"{asset.life_years_min}–{asset.life_years_max} years; {chosen_en}), starting "
             "the month after the asset is put into use."
         )
         if asset.car_cap:

@@ -34,9 +34,11 @@ from app.pfa.types import Entry, Profile, Record, Treatment
 # Onboarding questions the bot knows how to ask, in the order they are asked.
 ONBOARDING_STEPS = ("regime", "vat", "insurance")
 # Questions a country may ask after the regime, for some regimes only
-# (``Country.onboarding_by_regime``): "employee" stores ``has_other_insurance``,
-# "pensioner" stores ``pensioner``.
-REGIME_STEPS = ("employee", "pensioner")
+# (``Country.onboarding_by_regime``): "employee" and "insured" store
+# ``has_other_insurance`` (they differ in the wording of the question), "pensioner" stores
+# ``pensioner``, and "exemption" (a personal exemption already used at a workplace) stores
+# ``exemption_used_at_work``.
+REGIME_STEPS = ("employee", "pensioner", "insured", "exemption")
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,9 @@ class Country:
     # Extra questions asked right after the regime, by regime key; each is one of
     # REGIME_STEPS. Only questions whose answer changes a figure belong here.
     onboarding_by_regime: Mapping[str, tuple[str, ...]] | None = None
+    # Regime keys under which an expense does not change the tax: after sign-up the bot
+    # invites the first income instead of the first expense.
+    income_first: tuple[str, ...] = ()
     # A line shown under a filed record that was converted from another currency (the
     # conversion rule and its legal reference). Empty: nothing is shown.
     fx_note_ro: str = ""
@@ -304,6 +309,7 @@ def _moldova() -> Country:
         # warning. The other questions depend on the regime (onboarding_by_regime).
         onboarding=("regime",),
         onboarding_by_regime=regimes.FOLLOW_UP,
+        income_first=regimes.INCOME_FIRST,
         regime_question_ro=regimes.REGIME_QUESTION_RO,
         regime_question_en=regimes.REGIME_QUESTION_EN,
         regime_help_ro=regimes.REGIME_HELP_RO,

@@ -34,6 +34,26 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "Are you also an employee who uses the personal exemption at the employer? "
         "(It changes the exemption and the medical insurance premium.)",
     },
+    "q_insured": {
+        "ro": "Ești deja asigurat medical: ca angajat, sau asigurat de stat (pensionar, "
+        "student etc.)? (Schimbă prima de asigurare medicală.)",
+        "en": "Are you already medically insured: as an employee, or insured by the State "
+        "(pensioner, student and so on)? (It changes the medical insurance premium.)",
+    },
+    "q_exemption": {
+        "ro": "Ai folosit deja anul acesta scutirea personală la un loc de muncă (cerere "
+        "depusă la angajator)? (Schimbă impozitul.)",
+        "en": "Have you already used the personal exemption at a workplace this year (a "
+        "request filed with the employer)? (It changes the tax.)",
+    },
+    "onboarding_done_income": {
+        "ro": "Gata! Trimite prima încasare, de exemplu: „am primit 500 EUR de la Acme prin "
+        "Payoneer” sau „încasat 1500 lei factura 12”, ori o poză cu documentul. Ai {days} "
+        "zile de probă gratuite. /ajutor",
+        "en": "Done! Send your first income, for example: \"received 500 EUR from Acme via "
+        "Payoneer\" or \"received 1500 lei invoice 12\", or a photo of the document. You "
+        "have {days} free trial days. /help",
+    },
     "q_pensioner": {
         "ro": "Ești pensionar sau persoană cu dizabilități? (Schimbă contribuția socială fixă.)",
         "en": "Are you a pensioner or a person with disabilities? "

@@ -181,6 +181,54 @@ code,
   border-color: var(--accent);
 }
 
+.top-links {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* Country switch: Romania or Moldova. In the header from 48rem up, always in the footer. */
+
+.country [aria-current] {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.top .country {
+  display: none;
+  align-items: center;
+  gap: 0.15rem;
+  min-height: 2.5rem;
+  padding: 0.2rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 0.875rem;
+}
+
+.top .country a,
+.top .country [aria-current] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.top .country a {
+  color: var(--ink-2);
+}
+
+.top .country a:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.top .country [aria-current] {
+  background: var(--accent-soft);
+}
+
 /* Hero */
 
 .hero {
@@ -710,6 +758,7 @@ code,
   font-size: 1rem;
   color: var(--ink-2);
   font-weight: 400;
+  white-space: nowrap;
 }
 
 .price p + p {
@@ -785,7 +834,8 @@ code,
   gap: 0.35rem 1.25rem;
 }
 
-.foot nav a {
+.foot nav a,
+.foot .country span {
   padding: 0.35rem 0;
 }
 
@@ -950,10 +1000,15 @@ mark.ph {
     grid-template-columns: 1fr auto;
     align-items: center;
   }
+
+  .top .country {
+    display: inline-flex;
+  }
 }
 
 @media print {
   .lang,
+  .country,
   .skip,
   .btn {
     display: none;

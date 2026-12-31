@@ -8,6 +8,7 @@ applied silently.
 import json
 import os
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -124,6 +125,19 @@ class Category(Sourced):
     vehicle: bool = False
     # Supplies for equipment ("toner imprimantă"): wins over an equipment word in the text.
     overrides_assets: bool = False
+    # Its keywords win over a longer keyword of another deductible category (the name of a
+    # professional body beside the general word "cotizație").
+    priority: bool = False
+    # Movements of the business's money that are not expenses (owner withdrawals, loan
+    # instalments): always filed in the journal as non-deductible, never asked as "personal".
+    journal_only: bool = False
+    # Deductible within a cap although "paid for the taxpayer's own personal purpose"
+    # (art. 68 alin. (5) lit. g)–h), r), s)): a personal word does not make it personal.
+    own_use_capped: bool = False
+    # A second reading of the same words that the text or the user must settle (voluntary
+    # association dues or the mandatory contribution to a professional body): the other
+    # category, the words that settle it either way and the question to ask otherwise.
+    variant: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -402,12 +416,24 @@ def parse_rules(data: dict[str, Any]) -> Rules:
             hints_resolve=bool(item.get("hints_resolve", False)),
             vehicle=bool(item.get("vehicle", False)),
             overrides_assets=bool(item.get("overrides_assets", False)),
+            priority=bool(item.get("priority", False)),
+            journal_only=bool(item.get("journal_only", False)),
+            own_use_capped=bool(item.get("own_use_capped", False)),
+            variant=item.get("variant"),
             **_sourced_fields(item, where),
         )
     for key, category in categories.items():
         target = category.business_category
         if target is not None and target not in categories:
             raise RulesError(f"categories.{key}: unknown business_category {target!r}")
+        if category.variant is not None:
+            where = f"categories.{key}.variant"
+            if category.variant.get("category") not in categories:
+                raise RulesError(f"{where}: unknown category")
+            for field_name in ("question_ro", "question_en", "this_ro", "this_en"):
+                _need(category.variant, field_name, where)
+            for field_name in ("other_ro", "other_en"):
+                _need(category.variant, field_name, where)
     for required in (FALLBACK_BUSINESS, FALLBACK_UNKNOWN):
         if required not in categories:
             raise RulesError(f"categories: the fallback category {required!r} is required")
