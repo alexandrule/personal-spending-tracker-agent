@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DataSet xmlns="https://www.bnr.ro/xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://www.bnr.ro/xsd nbrfxrates.xsd">
+  <Header>
+    <Publisher>National Bank of Romania</Publisher>
+    <PublishingDate>2026-06-17</PublishingDate>
+    <MessageType>DR</MessageType>
+  </Header>
+  <Body>
+    <Subject>Reference rates</Subject>
+    <OrigCurrency>RON</OrigCurrency>
+    <Cube date="2026-01-05">
+      <Rate currency="EUR">5.0901</Rate>
+      <Rate currency="USD">4.3402</Rate>
+      <Rate currency="HUF" multiplier="100">1.3201</Rate>
+    </Cube>
+    <Cube date="2026-06-11">
+      <Rate currency="EUR">5.1011</Rate>
+      <Rate currency="USD">4.4011</Rate>
+      <Rate currency="GBP">5.9011</Rate>
+      <Rate currency="HUF" multiplier="100">1.3011</Rate>
+      <Rate currency="JPY" multiplier="100">2.9011</Rate>
+      <Rate currency="MDL">0.2511</Rate>
+    </Cube>
+    <Cube date="2026-06-12">
+      <Rate currency="EUR">5.1012</Rate>
+      <Rate currency="USD">4.4012</Rate>
+      <Rate currency="GBP">5.9012</Rate>
+      <Rate currency="HUF" multiplier="100">1.3012</Rate>
+      <Rate currency="JPY" multiplier="100">2.9012</Rate>
+      <Rate currency="MDL">0.2512</Rate>
+    </Cube>
+    <Cube date="2026-06-15">
+      <Rate currency="EUR">5.1015</Rate>
+      <Rate currency="USD">4.4015</Rate>
+      <Rate currency="GBP">5.9015</Rate>
+      <Rate currency="HUF" multiplier="100">1.3015</Rate>
+      <Rate currency="JPY" multiplier="100">2.9015</Rate>
+      <Rate currency="MDL">0.2515</Rate>
+    </Cube>
+    <Cube date="2026-06-16">
+      <Rate currency="EUR">5.1016</Rate>
+      <Rate currency="USD">4.4016</Rate>
+      <Rate currency="GBP">5.9016</Rate>
+      <Rate currency="HUF" multiplier="100">1.3016</Rate>
+      <Rate currency="JPY" multiplier="100">2.9016</Rate>
+      <Rate currency="MDL">0.2516</Rate>
+    </Cube>
+  </Body>
+</DataSet>
