@@ -32,7 +32,7 @@ from app.repositories.pfa_record_repository import PfaRecordRepository
 from app.repositories.pfa_update_repository import PfaUpdateRepository
 from app.repositories.pfa_user_repository import PfaUserRepository
 from app.schemas.pfa_telegram import PfaWebhookResponse
-from app.services.pfa import onboarding, profile
+from app.services.pfa import employees, onboarding, profile
 from app.services.pfa.billing import (
     INVOICE_PAYLOAD,
     STARS_CURRENCY,
@@ -417,7 +417,14 @@ class PfaBotService:
             exemption_used_at_work=user.exemption_used_at_work,
             pensioner=user.pensioner,
             carried_losses=user.carried_losses or Decimal(0),
+            headcount=employees.headcount(user),
+            today=self._today(),
         )
+
+    def _asks_employees(self, user: PfaUser) -> bool:
+        """Whether the user's regime has a minimum per employee (it asks the headcount)."""
+        by_regime = self._country(user).onboarding_by_regime or {}
+        return onboarding.STATE_EMPLOYEES in by_regime.get(user.regime, ())
 
     def _book_money(self, user: PfaUser, value: Decimal, currency: str | None = None) -> str:
         """An amount in a book currency, named the way that country names it."""
@@ -458,7 +465,10 @@ class PfaBotService:
         if command == "/start":
             return self._start(user, welcome=onboarding.is_first_question(user, self.core))
         if command in ("/ajutor", "/help"):
-            self._say(user, t(lang, "help"))
+            text = t(lang, "help")
+            if user.onboarding_state == onboarding.STATE_DONE and self._asks_employees(user):
+                text += "\n" + t(lang, "help_employees")
+            self._say(user, text)
             return "help"
         if command == "/limba":
             wanted = argument.lower()[:2]
@@ -492,6 +502,8 @@ class PfaBotService:
             return self._deadlines(user)
         if command in ("/regim", "/regime"):
             return self._change_regime(user)
+        if command in ("/angajati", "/employees"):
+            return self._employees_command(user, argument)
         if command in ("/anuleaza", "/undo"):
             record = self.records.last_live(user.id)
             if record is None:
@@ -568,6 +580,14 @@ class PfaBotService:
                 chat_id, f"registre-{year}.pdf", pdf, "application/pdf", caption
             )
         )
+        if user.regime in getattr(country, "csv_regimes", ()):
+            # Regimes with a month-by-month table also get it as CSV, after the journal.
+            csv_data = country.export_csv(journal, holder, taxes)
+            self._outbox.append(
+                lambda: self.client.send_document(
+                    chat_id, f"registre-{year}.csv", csv_data, "text/csv", caption
+                )
+            )
         return "export"
 
     def _deadlines(self, user: PfaUser) -> str:
@@ -593,6 +613,26 @@ class PfaBotService:
         user.onboarding_state = onboarding.STATE_REGIME
         self._say(user, *onboarding.question(user, self.core))
         return "onboarding"
+
+    def _employees_command(self, user: PfaUser, argument: str) -> str:
+        """/angajati 2 · /angajati 2026-03 2: the employees counted for the monthly minimum."""
+        lang = user.language
+        if user.onboarding_state != onboarding.STATE_DONE:
+            return self._start(user)
+        if not self._asks_employees(user):
+            self._say(user, t(lang, "unknown_command"))
+            return "unknown_command"
+        if not argument:
+            self._say(user, employees.view_text(user, lang))
+            return "employees"
+        parsed = employees.parse_command(argument, self._today())
+        if parsed is None:
+            self._say(user, employees.usage(lang))
+            return "employees_usage"
+        count, month, only = parsed
+        employees.store(user, count, month, only)
+        self._say(user, employees.set_text(lang, count, month, only))
+        return "employees_set"
 
     def _profile_command(self, user: PfaUser, argument: str) -> str:
         """/profil: the tax facts given at sign-up, with buttons to change them;
@@ -838,15 +878,10 @@ class PfaBotService:
                 # "Nu știu": describe the regimes and ask again; nothing is stored yet.
                 self._say(user, *described)
                 return "onboarding_help"
-            if not onboarding.apply_answer(user, self.core, parts[1], parts[2]):
+            if not onboarding.apply_answer(user, self.core, parts[1], parts[2], self._today()):
                 notice.append(t(lang, "question_stale"))
                 return "stale"
-            next_question = onboarding.question(user, self.core)
-            if next_question is not None:
-                self._say(user, *next_question)
-                return "onboarding"
-            self._say(user, onboarding.done_text(user, self.core, self.config.trial_days))
-            return "onboarding_done"
+            return self._after_onboarding_answer(user)
         if parts[0] == "pf" and len(parts) == 3:
             return self._profile_callback(user, parts[1], parts[2], notice)
         if parts[0] == "del" and len(parts) == 2:
@@ -863,6 +898,14 @@ class PfaBotService:
             return await self._answer(user, record, stages[0], parts[2], notice)
         notice.append(t(lang, "question_stale"))
         return "stale"
+
+    def _after_onboarding_answer(self, user: PfaUser) -> str:
+        next_question = onboarding.question(user, self.core)
+        if next_question is not None:
+            self._say(user, *next_question)
+            return "onboarding"
+        self._say(user, onboarding.done_text(user, self.core, self.config.trial_days))
+        return "onboarding_done"
 
     def _delete_account(self, user: PfaUser) -> str:
         lang, chat_id, user_id = user.language, user.telegram_chat_id, user.id
@@ -901,11 +944,23 @@ class PfaBotService:
         """Classify the record again and replay the answers given so far, in order."""
         country = self._country(user)
         tax_profile = self._profile(user, record.date.year)
-        treatment = country.classify(to_core_entry(record), tax_profile)
+        treatment = self._first_treatment(user, record)
         for answer, share in state.get("answers", []):
             part = Decimal(share) if share is not None else None
             treatment = country.apply_answer(treatment, answer, part, profile=tax_profile)
         return treatment
+
+    def _first_treatment(self, user: PfaUser, record: PfaRecord) -> Treatment | None:
+        """The rules' treatment of a record before any answer. An expense always has one;
+        income has one only where the country's regime treats income (None otherwise)."""
+        country = self._country(user)
+        tax_profile = self._profile(user, record.date.year)
+        if record.kind == "income":
+            classify_income = getattr(country, "classify_income", None)
+            if classify_income is None:
+                return None
+            return classify_income(to_core_entry(record), tax_profile)
+        return country.classify(to_core_entry(record), tax_profile)
 
     def _answered(self, user: PfaUser, record: PfaRecord, answer: str, share: Decimal | None) -> str:
         """Store one answer, apply the rules again and ask what they still need, if anything."""
@@ -971,8 +1026,8 @@ class PfaBotService:
         state = dict(record.pending or {})
         stages = list(state.get("stages", []))[1:]
         record.kind = kind
-        if kind == "expense" and STAGE_AMOUNT not in stages:
-            # Only now is it known to be a payment: the rules classify it.
+        if STAGE_AMOUNT not in stages:
+            # Only now is the direction known: the rules classify it.
             self._classify(user, record, stages, state)
         state["stages"] = [STAGE_DIRECTION, *stages]
         record.pending = state
@@ -1012,11 +1067,19 @@ class PfaBotService:
         vat = getattr(treatment, "vat_amount", None)
         if vat is not None and record.vat_amount is None:
             record.vat_amount = vat
+        if getattr(treatment, "payment_irrelevant", False):
+            # Cash or bank changes nothing under this regime: "bank" is not flagged as assumed.
+            record.payment_assumed = False
         state["info"] = treatment_info(treatment)
 
     # ------------------------------------------------------------------ entries
 
     async def _on_entry_text(self, user: PfaUser, text: str) -> str:
+        if user.onboarding_state == onboarding.STATE_EMPLOYEES and onboarding.apply_answer(
+            user, self.core, onboarding.STATE_EMPLOYEES, text.strip(), self._today()
+        ):
+            # The number of employees, typed instead of tapped.
+            return self._after_onboarding_answer(user)
         if user.onboarding_state != onboarding.STATE_DONE:
             return self._start(user)
         if not self._has_access(user):
@@ -1059,6 +1122,10 @@ class PfaBotService:
         result = self.core.read_message(
             text, self._today(), country.book_currency, country.lei_means
         )
+        reread = getattr(country, "reread", None)
+        if reread is not None:
+            # The user's regime may mean a message differently (a company's invoice issued).
+            result = reread(text, result, self._profile(user, self._today().year))
         if result.status == "not_an_entry" or not result.entries:
             # A reader that found nothing to file may still say why (for example a
             # message in an alphabet it does not read): pass that on instead of the
@@ -1220,7 +1287,7 @@ class PfaBotService:
             document_id=document_id,
             status="active",
         )
-        if entry.kind == "expense" and STAGE_AMOUNT not in stages and not direction_asked:
+        if STAGE_AMOUNT not in stages and not direction_asked:
             self._classify(user, record, stages, state)
         if stages:
             state["stages"] = stages
@@ -1229,11 +1296,11 @@ class PfaBotService:
         return record, state.get("info")
 
     def _classify(self, user: PfaUser, record: PfaRecord, stages: list[str], state: dict) -> None:
-        """First treatment of an expense; a question from the rules becomes a stage."""
-        country = self._country(user)
-        treatment = country.classify(
-            to_core_entry(record), self._profile(user, record.date.year)
-        )
+        """First treatment of a record; a question from the rules becomes a stage. Income
+        is treated only where the country's regime treats income."""
+        treatment = self._first_treatment(user, record)
+        if treatment is None:
+            return
         self._apply_treatment(record, treatment, state)
         state.pop("answers", None)
         stage = self._question_stage(treatment, state)
@@ -1291,7 +1358,7 @@ class PfaBotService:
             )
             if state.get("vat_original"):
                 record.vat_amount = _money(Decimal(state["vat_original"]) * record.fx_rate)
-        if record.kind == "expense" and STAGE_DIRECTION not in stages:
+        if STAGE_DIRECTION not in stages:
             self._classify(user, record, stages, state)
         state["stages"] = [STAGE_AMOUNT, *stages]
         record.pending = state
@@ -1393,7 +1460,9 @@ class PfaBotService:
         info = info or {}
         amount = self._book_money(user, record.amount, record.book_currency)
         if record.kind == "income":
-            parts = [f"{t(lang, 'income')} {amount}"]
+            # A regime that treats income names it ("venit din vânzări"); otherwise "încasare".
+            named = (info.get("label") or {}).get(lang)
+            parts = [f"{named or t(lang, 'income')} {amount}"]
         else:
             parts = [amount]
             label = (info.get("label") or {}).get(lang) or record.category
@@ -1422,6 +1491,9 @@ class PfaBotService:
             # The country's conversion rule and its reference (empty for most countries).
             country = self._country(user)
             fx_note = country.fx_note_en if lang == "en" else country.fx_note_ro
+            own = (getattr(country, "fx_note_by_regime", None) or {}).get(user.regime)
+            if own:
+                fx_note = own[1 if lang == "en" else 0]
             if fx_note:
                 text += f"\n   {fx_note}"
         return text

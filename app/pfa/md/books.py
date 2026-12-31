@@ -15,6 +15,9 @@ Regimes (keys stored in ``Profile.regime``):
 - ``cet18``        an individual with no registered form who declares through CET18: 12%
   after the personal exemption, unless it was already used at a workplace; no medical
   premium for a person already insured, and an unsettled one otherwise.
+- ``rezident_it_park``  a resident of an IT park (Fiscal Code Titlul X): each month 7% of
+  sales revenue but not less than a minimum per employee; everything about it lives in
+  ``app/pfa/md/itpark.py``.
 
 The personal exemption is not given from the taxable-income cap in the rules. A total that
 leaves out or assumes something is partial and names it (``MdTaxes.missing_ro/en``).
@@ -34,11 +37,12 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from typing import Any
 
 from app.pfa.md.rules import REGIMES, MdRules, Rule, has_year, load_rules
 from app.pfa.rules import normalize_text
 from app.pfa.rules_money import ZERO, round_lei
-from app.pfa.types import Entry, Profile, Record, Treatment
+from app.pfa.types import Entry, Profile, ReadResult, Record, Treatment
 
 REGIME_UNKNOWN = "unknown"
 DOCUMENTED = ("factura", "bon", "chitanta", "extras", "contract")
@@ -46,6 +50,9 @@ CAT_NOTED = "md_evidenta"
 CAT_PATENT_FEE = "md_taxa_patenta"
 CAT_II_DOC = "md_ii_documentata"
 CAT_II_NO_DOC = "md_ii_fara_document"
+REGIME_IT_PARK = "rezident_it_park"
+CAT_IT_PARK = "md_itp_"  # prefix of every category of an IT Park resident's records
+CAT_IT_PARK_RECEIPT = "md_itp_incasare"  # money for an invoice already recorded
 CEILING_WARN = Decimal("0.80")  # product choice: warn at 80% and at 100% of a ceiling
 _PATENT = re.compile(r"\bpatent")
 
@@ -152,6 +159,9 @@ class MdBook:
     has_rules: bool
     country: str = "MD"
     currency: str = "MDL"
+    # IT Park resident only: revenue by month, receipts that are not revenue, dividends,
+    # salaries and other payments (``app.pfa.md.itpark.ItpBook``).
+    itp: Any = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +180,10 @@ class MdTaxes:
     # What a partial total leaves out or assumes, named for the user on the total line.
     missing_ro: tuple[str, ...] = ()
     missing_en: tuple[str, ...] = ()
+    # IT Park resident only: the month-by-month table (``itpark.ItpMonth``) and the
+    # withholding on each dividend (``itpark.DividendTax``), which is never in ``total``.
+    itp_months: tuple[Any, ...] = ()
+    dividends: tuple[Any, ...] = ()
 
     def figure(self, key: str) -> Figure | None:
         return next((f for f in self.figures if f.key == key), None)
@@ -218,6 +232,10 @@ def classify(entry: Entry, profile: Profile) -> Treatment:
             f"Nu am reguli pentru anul {profile.tax_year}: cheltuiala este doar notată.",
             f"There are no rules for {profile.tax_year}: the expense is only noted.",
         )
+    if regime == REGIME_IT_PARK:
+        from app.pfa.md import itpark
+
+        return itpark.classify_expense(entry, profile, rules)
     if regime == "ii":
         base = rules.rule("ii.base")
         limits = rules.rule("ii.expenses")
@@ -300,6 +318,10 @@ def apply_answer(
     """An answer to a business-use question. Moldova's ``classify`` asks none; this keeps
     the contract: personal is never deducted, and only an expense the regime deducts
     (întreprinzător individual, documented) can be deducted in full or in part."""
+    if treatment.category.startswith(CAT_IT_PARK):
+        from app.pfa.md import itpark
+
+        return itpark.apply_answer(treatment, answer)
     answered = replace(treatment, question_ro=None, question_en=None, needs_share=False)
     if answer == "personal" or treatment.category != CAT_II_DOC:
         return replace(answered, deductibility="none", share=Decimal(0), cap_key=None)
@@ -315,6 +337,27 @@ def apply_answer(
             question_en="What part of the expense is for the business?",
         )
     return replace(answered, deductibility="limited", share=share)
+
+
+def classify_income(entry: Entry, profile: Profile) -> Treatment | None:
+    """How money received counts. Only an IT Park resident's income is treated (an invoice
+    issued is revenue; a payment may belong to an invoice already recorded); for every
+    other regime None: income is filed as it is read."""
+    if profile.regime != REGIME_IT_PARK:
+        return None
+    from app.pfa.md import itpark
+
+    return itpark.classify_income(entry, profile)
+
+
+def reread(text: str, result: ReadResult, profile: Profile) -> ReadResult:
+    """The reader's result as the user's regime means it. Unchanged for every regime
+    except the IT Park resident (a company: invoices issued, salaries, dividends)."""
+    if profile.regime != REGIME_IT_PARK:
+        return result
+    from app.pfa.md import itpark
+
+    return itpark.reread(text, result)
 
 
 # --------------------------------------------------------------------------- journal
@@ -345,10 +388,22 @@ def build_journal(records: Sequence[Record], year: int) -> MdJournal:
     monthly: dict[int, list[Decimal]] = {}
     sums = dict.fromkeys(("ic", "ib", "pc", "pb"), ZERO)
     chosen = sorted((r for r in records if r.date.year == year), key=_order)
+    it_park = any(r.category.startswith(CAT_IT_PARK) for r in chosen)
     for number, record in enumerate(chosen, start=1):
         amount = round_lei(record.amount)
         income = amount if record.kind == "income" else ZERO
         expense = amount if record.kind == "expense" else ZERO
+        explanation = record.description or ""
+        if record.category.startswith(CAT_IT_PARK):
+            from app.pfa.md import itpark
+
+            nature = itpark.NATURE.get(record.category)
+            if nature is not None:
+                explanation = f"[{nature[0]} / {nature[1]}] {explanation}".strip()
+            if record.category == CAT_IT_PARK_RECEIPT:
+                # Money for an invoice already in the journal: shown, never added again.
+                explanation += f" ({_lei(amount)} lei)"
+                amount = income = ZERO
         original = ""
         if record.original_amount is not None and record.original_currency:
             original = f"{round_lei(record.original_amount)} {record.original_currency}"
@@ -360,7 +415,7 @@ def build_journal(records: Sequence[Record], year: int) -> MdJournal:
                 date=record.date,
                 document=_document(record),
                 counterparty=record.counterparty or "",
-                explanation=record.description or "",
+                explanation=explanation,
                 payment=record.payment,
                 income=income,
                 expense=expense,
@@ -373,7 +428,7 @@ def build_journal(records: Sequence[Record], year: int) -> MdJournal:
         month[1] += expense
         key = ("i" if record.kind == "income" else "p") + ("c" if record.payment == "cash" else "b")
         sums[key] += amount
-    return MdJournal(
+    journal = MdJournal(
         year=year,
         rows=tuple(rows),
         total_income=sums["ic"] + sums["ib"],
@@ -384,6 +439,22 @@ def build_journal(records: Sequence[Record], year: int) -> MdJournal:
         payments_bank=sums["pb"],
         monthly=tuple((m, v[0], v[1]) for m, v in sorted(monthly.items())),
     )
+    if not it_park:
+        return journal
+    return replace(
+        journal,
+        title_ro="Jurnal de lucru: venituri din vânzări și plăți",
+        title_en="Working journal: sales revenue and payments",
+        note_ro=(
+            "Evidență de lucru, nu contabilitatea societății: rezidentul parcului IT își ține "
+            "contabilitatea completă și depune singur IU17. Veniturile sunt trecute la data "
+            "facturii."
+        ),
+        note_en=(
+            "A working record, not the company's accounting: an IT park resident keeps full "
+            "accounting and files the IU17 itself. Revenue is entered at the invoice date."
+        ),
+    )
 
 
 # --------------------------------------------------------------------------- the year
@@ -392,6 +463,29 @@ def build_journal(records: Sequence[Record], year: int) -> MdJournal:
 def build_fiscal_register(records: Sequence[Record], profile: Profile) -> MdBook:
     """Totals of ``profile.tax_year``. ``records`` may hold other years: they are ignored."""
     year = profile.tax_year
+    if profile.regime == REGIME_IT_PARK:
+        from app.pfa.md import itpark
+
+        itp = itpark.build(records, year)
+        return MdBook(
+            year=year,
+            regime=profile.regime,
+            gross_income=sum(itp.revenue, ZERO),
+            monthly_income=itp.revenue,
+            expenses_total=itp.salaries + itp.other_payments,
+            expenses_deducted=ZERO,
+            expenses_not_deducted=itp.salaries + itp.other_payments,
+            patent_fees_paid=ZERO,
+            converted=sum(
+                1
+                for r in records
+                if r.date.year == year
+                and r.original_amount is not None
+                and r.category != CAT_IT_PARK_RECEIPT
+            ),
+            has_rules=has_year(year),
+            itp=itp,
+        )
     monthly = [ZERO] * 12
     total = deducted = fees = ZERO
     converted = 0
@@ -543,6 +637,10 @@ def estimate_taxes(book: MdBook, profile: Profile) -> MdTaxes:
         return _ii(book, rules)
     if regime == "cet18":
         return _cet18(book, rules, profile)
+    if regime == REGIME_IT_PARK and book.itp is not None:
+        from app.pfa.md import itpark
+
+        return itpark.estimate(book, rules, profile)
     note = Note(
         "no_regime",
         "Regimul tău fiscal nu este setat, așa că țin doar evidența și nu calculez niciun "
@@ -1533,5 +1631,9 @@ def deadlines(records: Sequence[Record], profile: Profile, today: dt.date) -> tu
         out += _yearly_return(records, profile, today, "cet18.deadline", "income_tax")
         if not profile.has_other_insurance:
             out += _aoam_deadline(today, None)
+    elif regime == REGIME_IT_PARK:
+        from app.pfa.md import itpark
+
+        out += itpark.deadlines(records, profile, today)
     dated = sorted((d for d in out if d.date is not None), key=lambda d: d.date)
     return tuple(dated + [d for d in out if d.date is None])

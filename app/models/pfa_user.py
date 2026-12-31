@@ -1,8 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Numeric, String
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -35,6 +36,10 @@ class PfaUser(Base):
     # Moldova (CET18): the personal exemption was already used at a workplace this year.
     # NULL until the user is asked. Read only by Moldova's rules.
     exemption_used_at_work: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # Moldova (IT Park resident): employees who worked at least one day in a month under an
+    # employment contract, as the user stated them. {"2026-03": 2} holds from March 2026
+    # on; {"=2026-05": 3} holds for May 2026 only. NULL until the user is asked.
+    employees: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     # Fiscal losses of earlier years still available, in the book currency.
     carried_losses: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), nullable=False, default=Decimal(0)

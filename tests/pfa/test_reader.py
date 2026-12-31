@@ -403,11 +403,14 @@ def test_speed_under_one_millisecond():
     messages = [m for m, _ in RO_ENTRIES + EN_ENTRIES] + RO_NOT + EN_NOT
     for m in messages:  # warm up
         read_message(m, TODAY)
-    start = time.perf_counter()
+    # The fastest of several rounds: a busy machine slows a round down, it never speeds one up.
+    rounds = []
     for _ in range(5):
+        start = time.perf_counter()
         for m in messages:
             read_message(m, TODAY)
-    per_message = (time.perf_counter() - start) / (5 * len(messages))
+        rounds.append((time.perf_counter() - start) / len(messages))
+    per_message = min(rounds)
     assert per_message < 0.001, per_message
 
 

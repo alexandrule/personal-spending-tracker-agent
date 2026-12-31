@@ -87,7 +87,7 @@ async def test_moldova_from_start_to_exported_journal_with_the_real_core(
     assert "\n1 · În ce țară îți desfășori activitatea?" in chat.last_reply()
     await chat.tap("ob:country:MD", "Moldova")
     assert chat.last_reply() == "2 · Sub ce formă lucrezi?"
-    assert len(chat.last_callbacks()) == 6  # five regimes and "Nu știu"
+    assert len(chat.last_callbacks()) == 7  # six regimes and "Nu știu"
     response = await chat.tap("ob:regime:unknown", "Nu știu")
     assert response.action == "onboarding_help"
     assert "descriere, nu sfat" in chat.last_reply() and "CET18" in chat.last_reply()

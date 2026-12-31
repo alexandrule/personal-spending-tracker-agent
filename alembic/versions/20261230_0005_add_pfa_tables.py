@@ -32,6 +32,7 @@ def upgrade() -> None:
         sa.Column("salary_at_least_6_min_wages", sa.Boolean(), nullable=True),
         sa.Column("pensioner", sa.Boolean(), nullable=False),
         sa.Column("exemption_used_at_work", sa.Boolean(), nullable=True),
+        sa.Column("employees", sa.JSON(), nullable=True),
         sa.Column("carried_losses", sa.Numeric(14, 2), nullable=False),
         sa.Column("holder_name", sa.String(length=255), nullable=True),
         sa.Column("trial_started_at", sa.DateTime(timezone=True), nullable=False),

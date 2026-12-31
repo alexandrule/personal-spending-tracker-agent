@@ -22,7 +22,7 @@ from app.pfa.rules import CONFIDENCE_LEVELS, RulesError
 
 RULES_DIR = Path(__file__).resolve().parent
 UNITS = ("lei", "rate", "day", "date", "text")
-REGIMES = ("antreprenor", "activ_indep", "patenta", "ii", "cet18")
+REGIMES = ("antreprenor", "activ_indep", "patenta", "ii", "cet18", "rezident_it_park")
 
 
 @dataclass(frozen=True)

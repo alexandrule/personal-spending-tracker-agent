@@ -5,7 +5,7 @@ looks the user's country up here and calls the functions on the object, so the b
 one country are never built with another country's rules.
 
 Registered: Romania ("RO", modules in ``app/pfa``) and the Republic of Moldova ("MD",
-package ``app/pfa/md``).
+package ``app/pfa/md``, six regimes including the IT Park resident).
 
 Adding a country:
 
@@ -29,7 +29,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from app.pfa.types import Entry, Profile, Record, Treatment
+from app.pfa.types import Entry, Profile, ReadResult, Record, Treatment
 
 # Onboarding questions the bot knows how to ask, in the order they are asked.
 ONBOARDING_STEPS = ("regime", "vat", "insurance")
@@ -37,8 +37,9 @@ ONBOARDING_STEPS = ("regime", "vat", "insurance")
 # (``Country.onboarding_by_regime``): "employee" and "insured" store
 # ``has_other_insurance`` (they differ in the wording of the question), "pensioner" stores
 # ``pensioner``, and "exemption" (a personal exemption already used at a workplace) stores
-# ``exemption_used_at_work``.
-REGIME_STEPS = ("employee", "pensioner", "insured", "exemption")
+# ``exemption_used_at_work``. "employees" asks a number (how many employees worked this
+# month under an employment contract) and stores the user's headcount.
+REGIME_STEPS = ("employee", "pensioner", "insured", "exemption", "employees")
 
 
 @dataclass(frozen=True)
@@ -119,6 +120,22 @@ class Country:
     # fx_day(operation_date) -> the day whose official rate converts a foreign-currency
     # operation (Romania: the last banking day before it). None: the operation date itself.
     fx_day: Callable[[date], date] | None = None
+    # classify_income(entry, profile) -> Treatment or None. A regime whose income needs a
+    # treatment (a category, a one-tap question) returns one; None: income is filed as read.
+    classify_income: Callable[[Entry, Profile], Treatment | None] | None = None
+    # reread(text, result, profile) -> ReadResult: the shared reader's result as the user's
+    # regime means it (a company owner's "factura 12 către Acme" is revenue, not a payment).
+    # None, or a regime the country does not single out: the result is used as read.
+    reread: Callable[[str, ReadResult, Profile], ReadResult] | None = None
+    # Regime key -> (Romanian, English): the conversion line under a converted record where
+    # the regime has its own rule; other regimes use ``fx_note_ro`` / ``fx_note_en``.
+    fx_note_by_regime: Mapping[str, tuple[str, str]] | None = None
+    # Regime key -> (Romanian, English): the first message suggested after sign-up, with a
+    # ``{days}`` placeholder; other regimes get the bot's generic invitation.
+    first_entry_by_regime: Mapping[str, tuple[str, str]] | None = None
+    # Regime keys whose /export also sends a CSV; ``export_csv`` is then called with a
+    # third argument, the taxes object (the month-by-month table follows the journal).
+    csv_regimes: tuple[str, ...] = ()
 
     def regime(self, key: str) -> Regime | None:
         return next((regime for regime in self.regimes if regime.key == key), None)
@@ -321,6 +338,11 @@ def _moldova() -> Country:
         fx_note_ro=regimes.FX_NOTE_RO,
         fx_note_en=regimes.FX_NOTE_EN,
         deadlines_text=summary.deadlines_text,
+        classify_income=books.classify_income,
+        reread=books.reread,
+        fx_note_by_regime=regimes.FX_NOTE_BY_REGIME,
+        first_entry_by_regime=regimes.FIRST_ENTRY,
+        csv_regimes=("rezident_it_park",),
     )
 
 

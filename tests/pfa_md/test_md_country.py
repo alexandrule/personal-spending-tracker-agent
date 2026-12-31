@@ -13,7 +13,7 @@ from app.pfa.md import export as md_export
 from app.pfa.types import Entry, Profile, Record
 
 D = Decimal
-REGIMES = ["antreprenor", "activ_indep", "patenta", "ii", "cet18"]
+REGIMES = ["antreprenor", "activ_indep", "patenta", "ii", "cet18", "rezident_it_park"]
 
 
 def records(year: int = 2026) -> list[Record]:
@@ -81,8 +81,15 @@ def test_moldova_is_registered_beside_romania() -> None:
         "patenta": ("pensioner",),
         "activ_indep": ("pensioner",),
         "cet18": ("insured", "exemption"),
+        "rezident_it_park": ("employees",),
     }
-    assert md.income_first == ("antreprenor", "activ_indep", "patenta", "cet18")
+    assert md.income_first == (
+        "antreprenor",
+        "activ_indep",
+        "patenta",
+        "cet18",
+        "rezident_it_park",
+    )
     assert countries.get("RO").income_first == ()
     assert md.currency_label("ro") == "lei" and md.currency_label("en") == "MDL"
     assert "nu sfat" in md.regime_help_ro and "not advice" in md.regime_help_en
@@ -156,7 +163,12 @@ def test_xlsx_has_journal_estimate_and_rules_with_references(regime: str) -> Non
         else:
             assert D(str(row[2])).quantize(D("0.01")) == figure.amount.quantize(D("0.01"))
     rules_text = " ".join(str(c) for row in cells("Reguli") for c in row if c is not None)
-    if regime != "unknown":
+    if regime == "rezident_it_park":
+        # A company: its own conversion rule, not the one for an individual's receipts.
+        assert "SNC „Diferențe de curs valutar și de sumă”" in rules_text
+        assert "CF art. 21 alin. (4)" not in rules_text
+        assert "neconfirmat / not confirmed" in rules_text
+    elif regime != "unknown":
         assert "CF art. 21 alin. (4)" in rules_text
         assert "neconfirmat / not confirmed" in rules_text
     # Internal confidence tags never reach an export; a partial total names what it omits.

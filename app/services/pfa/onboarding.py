@@ -9,10 +9,11 @@ A country with ``regime_help_ro`` answers "Nu știu" with a short description of
 regimes and asks again; "continue without a regime" then stores the regime "unknown".
 """
 
+from datetime import date
 from typing import Any
 
 from app.models.pfa_user import PfaUser
-from app.services.pfa import profile
+from app.services.pfa import employees, profile
 from app.services.pfa.core import PfaCore
 from app.services.pfa.texts import t
 
@@ -26,6 +27,9 @@ STATE_PENSIONER = "pensioner"  # asked for some regimes only; stores pensioner
 STATE_INSURED = "insured"  # already medically insured; stores has_other_insurance
 # A personal exemption already used at a workplace; stores exemption_used_at_work.
 STATE_EXEMPTION = "exemption"
+# How many employees worked this month under an employment contract; stores ``employees``.
+# Answered with a tap (0 to 5) or by typing the number.
+STATE_EMPLOYEES = employees.STATE_EMPLOYEES
 STATE_DONE = "done"
 
 REGIME_UNKNOWN = "unknown"
@@ -138,6 +142,9 @@ def question(user: PfaUser, core: PfaCore) -> tuple[str, dict[str, Any]] | None:
         return number + t(lang, "q_insured"), _yes_no(lang, "ob:insured")
     if state == STATE_EXEMPTION:
         return number + t(lang, "q_exemption"), _yes_no(lang, "ob:exemption")
+    if state == STATE_EMPLOYEES:
+        text, markup = employees.question(lang)
+        return number + text, markup
     return None
 
 
@@ -168,8 +175,11 @@ def _next_state(user: PfaUser, core: PfaCore, after: str) -> str:
     return order[position] if position < len(order) else STATE_DONE
 
 
-def apply_answer(user: PfaUser, core: PfaCore, step: str, value: str) -> bool:
-    """Store one tapped answer. False when the tap does not match the current question."""
+def apply_answer(
+    user: PfaUser, core: PfaCore, step: str, value: str, today: date | None = None
+) -> bool:
+    """Store one tapped answer. False when the tap does not match the current question.
+    ``today`` dates an answer that holds "from this month on" (the number of employees)."""
     if step != user.onboarding_state:
         return False
     if step == STATE_COUNTRY:
@@ -201,6 +211,10 @@ def apply_answer(user: PfaUser, core: PfaCore, step: str, value: str) -> bool:
         user.exemption_used_at_work = value == "1"
     elif step == STATE_PENSIONER and value in ("0", "1"):
         user.pensioner = value == "1"
+    elif step == STATE_EMPLOYEES and employees.parse_count(value) is not None:
+        day = today or date.today()
+        month = f"{day.year:04d}-{day.month:02d}"
+        employees.store(user, employees.parse_count(value), month, only=False)
     else:
         return False
     user.onboarding_state = _next_state(user, core, step)
@@ -211,9 +225,13 @@ def done_text(user: PfaUser, core: PfaCore, trial_days: int) -> str:
     lang = user.language
     country = core.country(user.country)
     income_first = user.regime in country.income_first
-    lines = [
-        t(lang, "onboarding_done_income" if income_first else "onboarding_done", days=trial_days)
-    ]
+    own = (getattr(country, "first_entry_by_regime", None) or {}).get(user.regime)
+    if own:
+        # The regime has its own first message (a company records invoices issued).
+        lines = [own[1 if lang == "en" else 0].format(days=trial_days)]
+    else:
+        key = "onboarding_done_income" if income_first else "onboarding_done"
+        lines = [t(lang, key, days=trial_days)]
     regime = country.regime(user.regime)
     if regime is not None:
         note = regime.note_en if lang == "en" else regime.note_ro

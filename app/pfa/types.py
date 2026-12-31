@@ -81,6 +81,14 @@ class Profile:
     # The personal exemption was already used at a workplace this year (Moldova, a person
     # declaring through CET18: it is then not applied again). None: the user was not asked.
     exemption_used_at_work: bool | None = None
+    # Moldova, IT Park resident: the number of employees who worked at least one day in a
+    # month under an employment contract, as stated by the user. ("2026-03", 2) holds
+    # from March 2026 on; ("=2026-03", 3) holds for March 2026 only. Empty: never stated.
+    headcount: tuple[tuple[str, int], ...] = ()
+    # The day the books are looked at. A regime that owes something for a month with no
+    # records (a monthly minimum) uses it to stop at the current month. None: the whole
+    # ``tax_year`` is shown.
+    today: dt.date | None = None
 
 
 @dataclass(frozen=True)

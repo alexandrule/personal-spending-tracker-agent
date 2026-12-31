@@ -57,6 +57,32 @@ MONTH_COLUMNS = (
     "Impozit cumulat / Tax to date",
     "Termen de plată / Pay by",
 )
+ITP_MONTH_COLUMNS = (
+    "Luna / Month",
+    "Venit din vânzări (lei) / Sales revenue (MDL)",
+    "din care altă activitate / of which other activity",
+    "Cota din venit / Rate on revenue",
+    "Angajați / Employees",
+    "Minim / Minimum",
+    "Impozit datorat / Tax due",
+    "Se aplică / Applies",
+    "Termen (ziua 25) / Due (the 25th)",
+    "Următoarea zi lucrătoare / Next working day",
+    "Impozit cumulat / Tax to date",
+)
+ITP_DIVIDEND_COLUMNS = (
+    "Data / Date",
+    "Dividend (lei) / Dividend (MDL)",
+    "Cotă / Rate",
+    "Impozit reținut (lei) / Withholding (MDL)",
+    "Temei legal / Legal reference",
+    "De verificat / To be checked",
+)
+ITP_DIVIDEND_TITLE = (
+    "Dividende: în afara impozitului unic, nu se adună la el / "
+    "Dividends: outside the single tax, never added to it"
+)
+ITP_MONTH_TITLE = "Impozit unic pe luni / Single tax by month"
 RULE_COLUMNS = (
     "Regulă",
     "Rule",
@@ -98,11 +124,63 @@ def _figure_note(figure: Figure) -> str:
     return " / ".join(part for part in (figure.note_ro, figure.note_en) if part)
 
 
+def _itp_month_cells(taxes: MdTaxes) -> list[list]:
+    """The month-by-month table of an IT Park resident, one list of cells per month.
+    Money cells are ``Decimal`` (None: not computed); dates are ``date``."""
+    from app.pfa.md import itpark
+
+    rows = []
+    for row in taxes.itp_months:
+        applies = f"{itpark.applies_text(row, 'ro')} / {itpark.applies_text(row, 'en')}"
+        if row.in_progress:
+            applies += " · lună în curs / month in progress"
+        rows.append(
+            [
+                f"{row.month:02d}.{taxes.year}",
+                row.revenue,
+                row.revenue_other,
+                row.percent_tax,
+                "necunoscut / unknown" if row.employees is None else row.employees,
+                row.minimum,
+                row.tax,
+                applies,
+                row.due,
+                row.due_working,
+                row.tax_ytd,
+            ]
+        )
+    return rows
+
+
+def _itp_dividend_cells(taxes: MdTaxes) -> list[list]:
+    rows = []
+    for item in taxes.dividends:
+        if item.rate is not None:
+            rate = f"{(item.rate * 100).normalize():f}%"
+        else:
+            rate = " / ".join(f"{(value * 100).normalize():f}%" for value, _ in item.options)
+            rate += " (după anul profitului / by the profit year)"
+        rows.append(
+            [
+                item.dividend.date,
+                item.dividend.amount,
+                rate,
+                item.withholding,
+                item.legal_ref,
+                REVIEW if item.needs_review else "",
+            ]
+        )
+    return rows
+
+
 def _rule_rows(taxes: MdTaxes) -> list[Rule]:
     """The rules of the user's regime and the common ones, for the rules sheet."""
     if not has_year(taxes.year):
         return []
     rules = load_rules(taxes.year)
+    if taxes.regime == "rezident_it_park":
+        # A company: the rules for individuals (exemptions, fixed contributions) do not apply.
+        return rules.group(taxes.regime)
     common = ("income_tax", "exemption", "vat", "cnas", "aoam", "fx")
     wanted = (taxes.regime, *common)
     return [rule for prefix in wanted for rule in rules.group(prefix)]
@@ -130,8 +208,10 @@ def _notes(taxes: MdTaxes) -> list[str]:
 # --------------------------------------------------------------------------- CSV
 
 
-def export_csv(journal: MdJournal, holder_name: str = "") -> bytes:
-    """The journal as CSV (UTF-8 with BOM, ``;`` separator, decimal comma)."""
+def export_csv(journal: MdJournal, holder_name: str = "", taxes: MdTaxes | None = None) -> bytes:
+    """The journal as CSV (UTF-8 with BOM, ``;`` separator, decimal comma). With the
+    ``taxes`` of an IT Park resident, the month-by-month table, the dividends and the
+    points to check follow the journal."""
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
     writer.writerow(JOURNAL_COLUMNS)
@@ -162,6 +242,32 @@ def export_csv(journal: MdJournal, holder_name: str = "") -> bytes:
             "",
         ]
     )
+    if taxes is not None and taxes.itp_months:
+
+        def cell(value: object) -> object:
+            if isinstance(value, Decimal):
+                return fmt_plain_ro(value)
+            if hasattr(value, "strftime"):
+                return fmt_date_ro(value)
+            return NOT_COMPUTED if value is None else value
+
+        writer.writerow([])
+        writer.writerow([ITP_MONTH_TITLE])
+        writer.writerow(ITP_MONTH_COLUMNS)
+        for cells in _itp_month_cells(taxes):
+            writer.writerow([cell(value) for value in cells])
+        label = f"{total_label(taxes, 'ro')} / {total_label(taxes, 'en')}"
+        writer.writerow([label, "", "", "", "", "", fmt_plain_ro(taxes.total or 0)])
+        if taxes.dividends:
+            writer.writerow([])
+            writer.writerow([ITP_DIVIDEND_TITLE])
+            writer.writerow(ITP_DIVIDEND_COLUMNS)
+            for cells in _itp_dividend_cells(taxes):
+                writer.writerow([cell(value) for value in cells])
+        writer.writerow([])
+        writer.writerow(["Observații / Notes"])
+        for text in _notes(taxes):
+            writer.writerow([text])
     return ("\ufeff" + buffer.getvalue()).encode("utf-8")
 
 
@@ -269,6 +375,31 @@ def export_xlsx(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: s
             money(sheet, row, 5, month.tax_ytd)
             due = sheet.cell(row=row, column=6, value=month.due)
             due.number_format = XLSX_DATE_FORMAT
+
+    def block(title: str, names: Sequence[str], lines: list[list]) -> None:
+        nonlocal row
+        row += 2
+        sheet.cell(row=row, column=1, value=title).font = bold
+        row += 1
+        head(sheet, row, names)
+        for cells in lines:
+            row += 1
+            for column, value in enumerate(cells, start=1):
+                if isinstance(value, Decimal):
+                    money(sheet, row, column, value)
+                elif value is None:
+                    sheet.cell(row=row, column=column, value=NOT_COMPUTED).alignment = wrap
+                else:
+                    cell = sheet.cell(row=row, column=column, value=value)
+                    if hasattr(value, "strftime"):
+                        cell.number_format = XLSX_DATE_FORMAT
+                    else:
+                        cell.alignment = wrap
+
+    if taxes.itp_months:
+        block(ITP_MONTH_TITLE, ITP_MONTH_COLUMNS, _itp_month_cells(taxes))
+    if taxes.dividends:
+        block(ITP_DIVIDEND_TITLE, ITP_DIVIDEND_COLUMNS, _itp_dividend_cells(taxes))
     notes = _notes(taxes)
     if notes:
         row += 2
@@ -456,6 +587,24 @@ def export_pdf(journal: MdJournal, book: MdBook, taxes: MdTaxes, holder_name: st
                 ]
             )
         story.append(table(rows, (30, 40, 40, 40, 40, 50)))
+
+    def pdf_cell(value: object):
+        if isinstance(value, Decimal):
+            return p(fmt_ro(value), number)
+        if hasattr(value, "strftime"):
+            return p(fmt_date_ro(value))
+        return p(NOT_COMPUTED if value is None else value)
+
+    if taxes.itp_months:
+        story += [Spacer(1, 4 * mm), p(ITP_MONTH_TITLE, strong)]
+        rows = [[p(name, cell_bold) for name in ITP_MONTH_COLUMNS]]
+        rows += [[pdf_cell(value) for value in cells] for cells in _itp_month_cells(taxes)]
+        story.append(table(rows, (17, 27, 24, 24, 17, 24, 26, 40, 22, 24, 24)))
+    if taxes.dividends:
+        story += [Spacer(1, 4 * mm), p(ITP_DIVIDEND_TITLE, strong)]
+        rows = [[p(name, cell_bold) for name in ITP_DIVIDEND_COLUMNS]]
+        rows += [[pdf_cell(value) for value in cells] for cells in _itp_dividend_cells(taxes)]
+        story.append(table(rows, (24, 34, 50, 38, 90, 33)))
     notes = _notes(taxes)
     if notes:
         story += [Spacer(1, 4 * mm), p("Observații / Notes", strong)]

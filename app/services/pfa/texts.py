@@ -154,6 +154,12 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "I don't know that command. See /help.",
     },
     "language_set": {"ro": "Vorbim în română.", "en": "We'll talk in English."},
+    "help_employees": {
+        "ro": "/angajati – numărul de angajați pentru minimul lunar (/angajati 2 sau "
+        "/angajati 2026-03 2)",
+        "en": "/angajati – the number of employees for the monthly minimum (/angajati 2 or "
+        "/angajati 2026-03 2)",
+    },
     "saved": {"ro": "Trecut în registru", "en": "Filed"},
     "income": {"ro": "încasare", "en": "income"},
     "record_no": {"ro": "nr. {n}", "en": "no. {n}"},

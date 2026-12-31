@@ -152,6 +152,18 @@ def render_markdown() -> str:
             "- **Fără formă înregistrată (CET18)**: 12% după scutirea personală și prima AOAM; "
             "pentru un angajat: 12% din tot venitul, fără AOAM."
         ),
+        (
+            "- **Rezident Moldova IT Park** (CF Titlul X): pe fiecare lună, cota impozitului "
+            "unic din venitul din vânzări (la data facturii) comparată cu minimul pe angajat "
+            "(partea din salariul mediu prognozat × angajații lunii); care dintre ele se "
+            "aplică, suma și termenul (ziua 25 a lunii următoare, cu următoarea zi lucrătoare "
+            "când cade în weekend). Încasarea unei facturi deja trecute nu se adună. Salariile "
+            "și cheltuielile se notează și nu schimbă impozitul. Dividendele se țin separat, cu "
+            "impozitul reținut al anului, și nu se adună la impozitul unic. Partea din venit "
+            "marcată „altă activitate” se urmărește față de pragul activităților eligibile. "
+            "Taxa parcului, majorările, amenzile și TVA nu se calculează. Societatea își ține "
+            "contabilitatea și depune singură IU17: botul dă o evidență de lucru și o estimare."
+        ),
         "",
         (
             "Registru: sursele nu numesc un registru obligatoriu pentru aceste regimuri, deci "

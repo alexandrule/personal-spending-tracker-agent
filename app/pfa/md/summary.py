@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from app.pfa.md.books import Deadline, Figure, MdBook, MdTaxes, Note, deadlines
 from app.pfa.md.regimes import LABELS
-from app.pfa.rules_money import fmt_date_long, fmt_money
+from app.pfa.rules_money import fmt_date_long, fmt_date_ro, fmt_money
 from app.pfa.types import Profile, Record
 
 MAX_LENGTH = 3500  # Telegram accepts 4096 characters in one message
@@ -38,6 +38,13 @@ def total_label(taxes: MdTaxes, lang: str) -> str:
     """ "Total estimat pe an", saying on the same line what a partial total leaves out."""
     en = lang == "en"
     label = "Estimated total for the year" if en else "Total estimat pe an"
+    if taxes.itp_months or taxes.regime == "rezident_it_park":
+        # The single tax only: dividends and the park fee are never part of it.
+        label = (
+            "Single tax, total of the months shown"
+            if en
+            else "Impozit unic, total pe lunile arătate"
+        )
     if not taxes.total_partial:
         return label
     missing = taxes.missing_en if en else taxes.missing_ro
@@ -79,6 +86,79 @@ def note_line(note: Note, lang: str) -> str:
     return f"• {_clip(text)}"
 
 
+def _plain_money(value: Decimal, lang: str) -> str:
+    return fmt_money(value, lang)
+
+
+def it_park_month_line(row, year: int, lang: str) -> str:
+    """One month of an IT Park resident: revenue, 7%, the minimum, what is due, the date."""
+    from app.pfa.md import itpark
+
+    en = lang == "en"
+    name = itpark.month_name(year, row.month, lang)
+    parts = [
+        f"{'revenue' if en else 'venit'} {_plain_money(row.revenue, lang)}",
+        f"{(row.rate * 100).normalize():f}% = {_plain_money(row.percent_tax, lang)}",
+    ]
+    if row.minimum is None:
+        parts.append("minimum not computed" if en else "minim necalculat")
+    else:
+        parts.append(
+            f"{'minimum' if en else 'minim'} {row.employees} "
+            f"{'empl.' if en else 'ang.'} = {_plain_money(row.minimum, lang)}"
+        )
+    due = fmt_date_ro(row.due)
+    if row.due_working != row.due:
+        day = itpark.weekday_name(row.due, lang)
+        due += (
+            f" ({day}; next working day {fmt_date_ro(row.due_working)})"
+            if en
+            else f" ({day}; următoarea zi lucrătoare {fmt_date_ro(row.due_working)})"
+        )
+    line = (
+        f"  {name}: {' · '.join(parts)} → {money(row.tax, lang)} "
+        f"({itpark.applies_text(row, lang)}), {'by' if en else 'până la'} {due}"
+    )
+    if row.in_progress:
+        line += " — month in progress" if en else " — lună în curs"
+    return line
+
+
+def it_park_dividend_lines(taxes: MdTaxes, lang: str) -> list[str]:
+    """Dividends apart from the single tax: each with the withholding the rules give."""
+    en = lang == "en"
+    if not taxes.dividends:
+        return []
+    lines = [
+        "Dividends (outside the single tax, never added to it):"
+        if en
+        else "Dividende (în afara impozitului unic, nu se adună la el):"
+    ]
+    for item in taxes.dividends:
+        day = fmt_date_ro(item.dividend.date)
+        if item.withholding is not None:
+            rate = f"{(item.rate * 100).normalize():f}%"
+            what = (
+                f"withholding {rate} = {money(item.withholding, lang)}"
+                if en
+                else f"impozit reținut {rate} = {money(item.withholding, lang)}"
+            )
+        else:
+            both = (" or " if en else " sau ").join(
+                f"{(rate * 100).normalize():f}% = {money(amount, lang)}"
+                for rate, amount in item.options
+            )
+            what = (
+                f"withholding {both}, by the profit year"
+                if en
+                else f"impozit reținut {both}, după anul profitului"
+            )
+        lines.append(f"  {day}: {money(item.dividend.amount, lang)} → {what}")
+    refs = dict.fromkeys(basis(i.legal_ref, i.needs_review, lang) for i in taxes.dividends)
+    lines += [f"   {ref}" for ref in refs]
+    return lines
+
+
 def year_summary_text(book: MdBook, taxes: MdTaxes, lang: str = "ro") -> str:
     """The year under the user's regime: every figure with its legal reference."""
     lang = _lang(lang)
@@ -106,30 +186,51 @@ def year_summary_text(book: MdBook, taxes: MdTaxes, lang: str = "ro") -> str:
                     f"  {name}: venit {money(month.income, lang)} → impozit "
                     f"{money(month.tax, lang)}, de plătit până la {due}"
                 )
+    if taxes.itp_months:
+        lines.append(
+            "Single tax by month (revenue · rate · minimum → due, date):"
+            if en
+            else "Impozit unic pe luni (venit · cotă · minim → de plată, termen):"
+        )
+        lines += [it_park_month_line(row, taxes.year, lang) for row in taxes.itp_months]
     if taxes.total is not None:
         lines.append(f"{total_label(taxes, lang)}: {money(taxes.total, lang)}")
+    lines += it_park_dividend_lines(taxes, lang)
     plain = [note for note in taxes.notes if not note.review]
     review = [note for note in taxes.notes if note.review]
-    lines += [note_line(note, lang) for note in plain]
-    if review:
-        one = len(review) == 1
-        lines.append(
-            f"To be checked (de verificat): {len(review)} point{'' if one else 's'}"
-            if en
-            else f"De verificat: {len(review)} {'punct' if one else 'puncte'}"
-        )
-        lines += [note_line(note, lang) for note in review[:MAX_REVIEW_NOTES]]
-        if len(review) > MAX_REVIEW_NOTES:
-            rest = len(review) - MAX_REVIEW_NOTES
-            lines.append(
-                f"… and {rest} more, listed in the export."
+
+    def closing(shown: int, limit: int) -> list[str]:
+        out = [f"• {_clip(n.text_en if en else n.text_ro, limit)}" for n in plain]
+        if review:
+            one = len(review) == 1
+            out.append(
+                f"To be checked (de verificat): {len(review)} point{'' if one else 's'}"
                 if en
-                else f"… și încă {rest}, în export."
+                else f"De verificat: {len(review)} {'punct' if one else 'puncte'}"
             )
-    lines.append(
-        "Dates: /scadente · Files: /export" if en else "Termene: /scadente · Fișiere: /export"
-    )
-    text = "\n".join(lines)
+            out += [f"• {_clip(n.text_en if en else n.text_ro, limit)}" for n in review[:shown]]
+            if len(review) > shown:
+                rest = len(review) - shown
+                if shown == 0:
+                    out.append("… listed in the export." if en else "… sunt în export.")
+                else:
+                    out.append(
+                        f"… and {rest} more, listed in the export."
+                        if en
+                        else f"… și încă {rest}, în export."
+                    )
+        out.append(
+            "Dates: /scadente · Files: /export" if en else "Termene: /scadente · Fișiere: /export"
+        )
+        return out
+
+    text = "\n".join(lines + closing(MAX_REVIEW_NOTES, NOTE_LENGTH))
+    if taxes.itp_months:
+        # A whole year is twelve table lines: show fewer and shorter notes before cutting.
+        for shown, limit in ((2, NOTE_LENGTH), (2, 150), (0, 150), (0, 100)):
+            if len(text) < MAX_LENGTH:
+                break
+            text = "\n".join(lines + closing(shown, limit))
     if len(text) >= MAX_LENGTH:
         text = text[:MAX_LENGTH].rsplit("\n", 1)[0] + "\n…"
     return text

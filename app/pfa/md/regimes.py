@@ -81,6 +81,29 @@ REGIME_TABLE: tuple[tuple[str, str, str, str, str], ...] = (
             "Dates: /scadente."
         ),
     ),
+    (
+        "rezident_it_park",
+        "Rezident Moldova IT Park",
+        "Moldova IT Park resident",
+        (
+            "Regim: impozit unic de 7% din venitul din vânzări al fiecărei luni, dar nu mai "
+            "puțin decât minimul pe angajat (CF Titlul X, art. 370). Trec venitul la data "
+            "facturii, nu a încasării; salariile și cheltuielile le notez, dar nu schimbă "
+            "impozitul; dividendele le țin separat. Societatea rezidentă își ține în continuare "
+            "contabilitatea și depune singură IU17: aici ai o evidență de lucru și o estimare. "
+            "Numărul de angajați îl schimbi cu /angajati 2 (sau /angajati 2026-03 2 pentru o "
+            "lună). Termene: /scadente."
+        ),
+        (
+            "Regime: a single tax of 7% of each month's sales revenue, but not less than the "
+            "minimum per employee (Fiscal Code Titlul X, art. 370). Revenue is entered at the "
+            "invoice date, not the payment date; salaries and expenses are noted but do not "
+            "change the tax; dividends are kept apart. A resident company still keeps its "
+            "accounting and files the IU17 itself: this is a working record and an estimate. "
+            "Change the number of employees with /angajati 2 (or /angajati 2026-03 2 for one "
+            "month). Dates: /scadente."
+        ),
+    ),
 )
 
 LABELS = {key: (ro, en) for key, ro, en, _, _ in REGIME_TABLE}
@@ -96,10 +119,22 @@ FOLLOW_UP = {
     "patenta": ("pensioner",),
     "activ_indep": ("pensioner",),
     "cet18": ("insured", "exemption"),
+    # The monthly minimum is a sum per employee: the headcount changes the tax.
+    "rezident_it_park": ("employees",),
 }
 # Regimes where an expense does not change the tax: after sign-up the bot invites the
 # first income, not the first expense.
-INCOME_FIRST = ("antreprenor", "activ_indep", "patenta", "cet18")
+INCOME_FIRST = ("antreprenor", "activ_indep", "patenta", "cet18", "rezident_it_park")
+# The first message suggested after sign-up, where the generic one does not fit.
+_IT_PARK_FIRST_RO = (
+    "Gata! Trimite prima factură emisă, de exemplu: „am facturat 5000 EUR către Acme” sau "
+    "„factura 12 către Acme 30000 lei”. Ai {days} zile de probă gratuite. /ajutor"
+)
+_IT_PARK_FIRST_EN = (
+    'Done! Send your first invoice issued, for example: "invoiced Acme 5000 EUR" or '
+    '"invoice #12 to Acme 30000 MDL". You have {days} free trial days. /help'
+)
+FIRST_ENTRY = {"rezident_it_park": (_IT_PARK_FIRST_RO, _IT_PARK_FIRST_EN)}
 
 REGIME_QUESTION_RO = "Sub ce formă lucrezi?"
 REGIME_QUESTION_EN = "Under which form do you work?"
@@ -114,6 +149,8 @@ REGIME_HELP_RO = (
     "• Întreprinzător individual: ai o întreprindere individuală înregistrată; impozit pe "
     "venit minus cheltuieli.\n"
     "• Fără formă înregistrată: primești bani ca persoană fizică și îi declari prin CET18.\n"
+    "• Rezident Moldova IT Park: societate sau întreprindere individuală cu contract cu "
+    "parcul; impozit unic de 7% din vânzări, cu un minim pe angajat.\n"
     "Forma ta apare în actele de înregistrare (ASP, SFS). Alege mai jos sau continuă fără "
     "regim: țin evidența, dar nu calculez impozite până îl alegi cu /regim."
 )
@@ -128,6 +165,8 @@ REGIME_HELP_EN = (
     "minus expenses.\n"
     "• No registered form: you receive money as a private individual and declare it "
     "through CET18.\n"
+    "• Moldova IT Park resident: a company or individual enterprise under a contract with "
+    "the park; a single tax of 7% of sales with a minimum per employee.\n"
     "Your form is on your registration papers (ASP, SFS). Choose below or continue "
     "without a regime: the record is kept, but no tax is computed until you choose it "
     "with /regim."
@@ -138,3 +177,16 @@ FX_NOTE_EN = (
     "BNM official rate of the day of the operation. Basis: CF art. 21 alin. (4) "
     "⚠ to be checked (de verificat)"
 )
+
+# The conversion line under a converted record, where the regime has its own rule.
+_IT_PARK_FX_RO = (
+    "Curs oficial BNM din ziua facturii (data din mesaj). Temei: SNC „Diferențe de curs "
+    "valutar și de sumă” ⚠ de verificat; la o factură plătită în avans, cursul poate fi "
+    "cel din ziua avansului."
+)
+_IT_PARK_FX_EN = (
+    "BNM official rate of the invoice day (the date in the message). Basis: SNC "
+    "„Diferențe de curs valutar și de sumă” ⚠ to be checked (de verificat); for a prepaid "
+    "invoice the rate of the day of the advance may apply."
+)
+FX_NOTE_BY_REGIME = {"rezident_it_park": (_IT_PARK_FX_RO, _IT_PARK_FX_EN)}
