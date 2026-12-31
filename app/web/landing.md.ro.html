@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{product_name}}: evidența ta de freelancer din Moldova, ținută din Telegram</title>
-<meta name="description" content="Bot de Telegram pentru antreprenori independenți și alte forme de activitate din Republica Moldova. Scrii o încasare sau o cheltuială, în lei sau în valută, și vezi impozitul estimat și termenele. 14 zile gratuit, apoi abonament plătit în Telegram Stars.">
+<meta name="description" content="Bot de Telegram pentru antreprenori independenți, societăți rezidente Moldova IT Park și alte forme de activitate din Republica Moldova. Scrii o încasare sau o cheltuială, în lei sau în valută, și vezi impozitul estimat și termenele. 14 zile gratuit, apoi abonament plătit în Telegram Stars.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ro_MD">
 <meta property="og:title" content="{{product_name}}: evidența ta de freelancer din Moldova, ținută din Telegram">
@@ -39,7 +39,7 @@
 
   <section class="wrap hero" aria-labelledby="titlu">
     <div>
-      <p class="eyebrow">Bot de Telegram pentru freelanceri din Republica Moldova</p>
+      <p class="eyebrow">Bot de Telegram pentru freelanceri și rezidenți IT Park din Republica Moldova</p>
       <h1 id="titlu"><span>Scrii încasarea.</span> <span>Vezi impozitul estimat.</span></h1>
       <p class="lead">Îi scrii botului ce ai încasat sau ce ai cheltuit, în română sau în engleză. El trece suma în jurnalul tău de încasări și plăți, o recalculează în lei la cursul oficial al Băncii Naționale a Moldovei când e în valută și îți arată impozitul estimat pentru forma ta de activitate.</p>
       <div class="cta-row">
@@ -49,7 +49,7 @@
         </a>
         <p class="price-note"><strong>14 zile gratuit.</strong> Apoi {{price_stars}} Telegram Stars pe lună.</p>
       </div>
-      <p class="audience">Pentru antreprenori independenți din Republica Moldova. Merge și pentru activitate independentă, patentă, întreprinzător individual sau fără formă înregistrată, când declari prin CET18. Lucrezi în România? <a href="/">Vezi pagina pentru România</a>.</p>
+      <p class="audience">Pentru antreprenori independenți din Republica Moldova. Merge și pentru activitate independentă, patentă, întreprinzător individual sau fără formă înregistrată, când declari prin CET18. Ai o societate rezidentă Moldova IT Park? Botul îți arată impozitul unic al fiecărei luni. Lucrezi în România? <a href="/">Vezi pagina pentru România</a>.</p>
     </div>
 
     <div class="slip" role="group" aria-label="Exemplu: din mesaj în jurnal">
@@ -75,7 +75,7 @@
       <ol class="steps">
         <li>
           <h3>Spui țara și forma de activitate</h3>
-          <p>La pornire alegi Moldova și forma sub care lucrezi: antreprenor independent, activitate independentă, patentă, întreprinzător individual sau fără formă înregistrată. Dacă nu știi, botul îți descrie formele pe scurt. Nu îți recomandă una.</p>
+          <p>La pornire alegi Moldova și forma sub care lucrezi: antreprenor independent, activitate independentă, patentă, întreprinzător individual, fără formă înregistrată sau rezident Moldova IT Park. Dacă nu știi, botul îți descrie formele pe scurt. Nu îți recomandă una.</p>
         </li>
         <li>
           <h3>Scrii încasarea sau cheltuiala</h3>
@@ -157,6 +157,10 @@
           <p>Pentru antreprenorul independent, <span class="cmd">/registru</span> arată impozitul unic pe fiecare lună și de la începutul anului, cât a rămas până la plafonul de venit și până când se plătește. Cheltuielile sunt notate, dar nu schimbă impozitul.</p>
         </li>
         <li>
+          <h3>Pentru rezidenții Moldova IT Park</h3>
+          <p>Treci facturile emise și numărul de angajați. <span class="cmd">/registru</span> arată, pentru fiecare lună, 7% din venitul din vânzări față de minimul pe angajat, care dintre ele se aplică și până când se plătește. O încasare pentru o factură deja trecută nu se numără a doua oară, iar dividendele sunt ținute separat.</p>
+        </li>
+        <li>
           <h3>Pentru celelalte forme, o estimare cu limitele spuse</h3>
           <p>Botul estimează impozitul pe venit și sumele fixe CNAS și AOAM pe care le poate confirma. O cifră pe care nu o poate confirma apare ca „necalculat: cifră neconfirmată”. Nu o ghicește.</p>
         </li>
@@ -219,6 +223,10 @@
           <li class="no">
             <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
             <span>Pentru antreprenorul independent, impozitul îl calculează SFS. Suma din avizul de plată este cea care contează.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>Pentru un rezident Moldova IT Park, botul nu ține contabilitatea societății și nu depune IU17. Societatea le face în continuare ea însăși.</span>
           </li>
           <li class="no">
             <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>

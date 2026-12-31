@@ -366,9 +366,31 @@ def test_moldovan_example_figures_follow_the_rules_data(web_client: TestClient) 
         assert figure in ro, figure
     for figure in ("10,012.50 MDL", "1,501.88 MDL", "1,200,000.00 MDL", "1,189,987.50 MDL"):
         assert figure in en, figure
-    # No other rate is stated anywhere on the Moldovan pages.
+    # The only other rate on the Moldovan pages is the IT Park single tax, also from the data.
+    park = rules.rule("rezident_it_park.rate")
+    assert not park.needs_review and park.number == Decimal("0.07")
     for text in (ro, en):
-        assert set(re.findall(r"\d+(?:[.,]\d+)?\s?%", text)) == {"15%"}
+        assert set(re.findall(r"\d+(?:[.,]\d+)?\s?%", text)) == {"15%", "7%"}
+
+
+def test_moldovan_landing_covers_it_park_residents(web_client: TestClient) -> None:
+    ro = visible_text(web_client.get("/md").text)
+    en = visible_text(web_client.get("/md/en").text)
+
+    assert ro.count("Moldova IT Park") >= 4 and en.count("Moldova IT Park") >= 4
+    assert "7% din venitul din vânzări față de minimul pe angajat" in ro
+    assert "nu se numără a doua oară" in ro and "dividendele sunt ținute separat" in ro
+    assert "nu ține contabilitatea societății și nu depune IU17" in ro
+    assert "7% of sales revenue against the minimum per employee" in en
+    assert "is not counted twice" in en and "dividends are kept apart" in en
+    assert "does not keep the company's accounting or file the IU17 return" in en
+    # The terms say the same to a resident company, in both languages.
+    assert "nu ține contabilitatea societății și nu depune IU17" in visible_text(
+        web_client.get("/termeni").text
+    )
+    assert "does not keep the company's accounting or file the IU17 return" in visible_text(
+        web_client.get("/terms").text
+    )
 
 
 @pytest.mark.parametrize("path", ROUTES)

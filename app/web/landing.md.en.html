@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{product_name}}: your freelance books in Moldova, kept from Telegram</title>
-<meta name="description" content="A Telegram bot for independent entrepreneurs and other forms of activity in the Republic of Moldova. Text an income or an expense, in lei or in foreign currency, and see the estimated tax and the dates. 14 days free, then a plan paid in Telegram Stars.">
+<meta name="description" content="A Telegram bot for independent entrepreneurs, Moldova IT Park resident companies and other forms of activity in the Republic of Moldova. Text an income or an expense, in lei or in foreign currency, and see the estimated tax and the dates. 14 days free, then a plan paid in Telegram Stars.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="en_GB">
 <meta property="og:title" content="{{product_name}}: your freelance books in Moldova, kept from Telegram">
@@ -39,7 +39,7 @@
 
   <section class="wrap hero" aria-labelledby="title">
     <div>
-      <p class="eyebrow">A Telegram bot for freelancers in the Republic of Moldova</p>
+      <p class="eyebrow">A Telegram bot for freelancers and IT Park residents in the Republic of Moldova</p>
       <h1 id="title"><span>Text the income.</span> <span>See the estimated tax.</span></h1>
       <p class="lead">Text the bot what you received or spent, in Romanian or in English. It files the amount in your journal of receipts and payments, converts foreign currency to lei at the official rate of the National Bank of Moldova, and shows the estimated tax for your form of activity.</p>
       <div class="cta-row">
@@ -49,7 +49,7 @@
         </a>
         <p class="price-note"><strong>14 days free.</strong> Then {{price_stars}} Telegram Stars a month.</p>
       </div>
-      <p class="audience">For independent entrepreneurs (<span lang="ro">antreprenor independent</span>) in the Republic of Moldova. It also works for independent activity, a patent, an individual entrepreneur, or no registered form, when you file CET18. Working in Romania? <a href="/en">See the page for Romania</a>.</p>
+      <p class="audience">For independent entrepreneurs (<span lang="ro">antreprenor independent</span>) in the Republic of Moldova. It also works for independent activity, a patent, an individual entrepreneur, or no registered form, when you file CET18. Do you own a Moldova IT Park resident company? The bot shows the single tax for each month. Working in Romania? <a href="/en">See the page for Romania</a>.</p>
     </div>
 
     <div class="slip" role="group" aria-label="Example: from a message to the journal">
@@ -75,7 +75,7 @@
       <ol class="steps">
         <li>
           <h3>Say your country and form of activity</h3>
-          <p>At the start you choose Moldova and the form you work under: independent entrepreneur, independent activity, patent, individual entrepreneur, or no registered form. If you do not know, the bot describes the forms in a few lines. It does not recommend one.</p>
+          <p>At the start you choose Moldova and the form you work under: independent entrepreneur, independent activity, patent, individual entrepreneur, no registered form, or Moldova IT Park resident. If you do not know, the bot describes the forms in a few lines. It does not recommend one.</p>
         </li>
         <li>
           <h3>Text the income or the expense</h3>
@@ -157,6 +157,10 @@
           <p>For an independent entrepreneur, <span class="cmd">/registru</span> shows the single tax for each month and for the year to date, how far the income ceiling is, and the date to pay by. Expenses are noted but do not change the tax.</p>
         </li>
         <li>
+          <h3>For Moldova IT Park residents</h3>
+          <p>Enter the invoices you issue and the number of employees. <span class="cmd">/registru</span> shows, for each month, 7% of sales revenue against the minimum per employee, which of the two applies, and the date to pay by. A payment for an invoice already recorded is not counted twice, and dividends are kept apart.</p>
+        </li>
+        <li>
           <h3>For the other forms, an estimate that states its limits</h3>
           <p>The bot estimates the income tax and the fixed social (CNAS) and medical (AOAM) amounts it can confirm. A figure it cannot confirm is shown as “not computed: figure not confirmed”. It does not guess.</p>
         </li>
@@ -219,6 +223,10 @@
           <li class="no">
             <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
             <span>For an independent entrepreneur, the tax service (SFS) computes the tax. The amount on its payment notice is the one that counts.</span>
+          </li>
+          <li class="no">
+            <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span>For a Moldova IT Park resident, the bot does not keep the company's accounting or file the IU17 return. The company still does both itself.</span>
           </li>
           <li class="no">
             <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
