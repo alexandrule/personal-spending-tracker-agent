@@ -139,8 +139,8 @@ def test_long_replies_are_split_on_line_breaks() -> None:
 def test_romanian_and_english_formats() -> None:
     assert fmt_number(Decimal("1234.5"), "ro") == "1.234,50"
     assert fmt_number(Decimal("1234567.891"), "ro") == "1.234.567,89"
-    assert fmt_money(Decimal(4200), "ro") == "4.200,00 lei"
-    assert fmt_money(Decimal(4200), "en") == "4,200.00 RON"
+    assert fmt_money(Decimal(4200), "ro", "RON") == "4.200,00 RON"
+    assert fmt_money(Decimal(4200), "en", "MDL") == "4,200.00 MDL"
     assert fmt_money(Decimal(100), "ro", "EUR") == "100,00 EUR"
     assert [lang_from_code(code) for code in ("ro", "en-US", "hu", None)] == ["ro", "en", "ro", "ro"]
 

@@ -191,7 +191,7 @@ def build_journal(records: Sequence[Record], year: int) -> Journal:
     totals = JournalTotals()
     by_month: dict[int, JournalTotals] = {}
     for number, (_, record) in enumerate(ordered, start=1):
-        amount = round_lei(record.amount_ron)
+        amount = round_lei(record.amount)
         income = record.kind == "income"
         cash = record.payment == "cash"
         row = JournalRow(
@@ -388,11 +388,11 @@ def build_fiscal_register(
     def basis(record: Record) -> Decimal:
         nonlocal vat_unknown
         if not profile.vat_payer:
-            return record.amount_ron
-        if record.vat_amount_ron is None:
+            return record.amount
+        if record.vat_amount is None:
             vat_unknown += 1
-            return record.amount_ron
-        return record.amount_ron - record.vat_amount_ron
+            return record.amount
+        return record.amount - record.vat_amount
 
     in_year = [r for r in records if r.date.year == year]
     lines: list[RegisterLine] = []
@@ -520,7 +520,7 @@ def build_fiscal_register(
     for record in records:
         if record.kind != "expense" or record.deductibility != "depreciation":
             continue
-        if record.date.year > year:
+        if (record.put_into_use or record.date).year > year:
             continue
         charge = _asset_charge(record, basis(record), rules, year, asset_lives or {}, flags)
         if charge is None:
@@ -982,7 +982,8 @@ def _asset_charge(
     asset = (
         rules.asset_classes.get(category.asset_class) if category and category.asset_class else None
     )
-    chosen = lives.get(record.id)
+    chosen = lives.get(record.id, record.useful_life_years)
+    in_use = record.put_into_use or record.date  # no date given: the purchase date
     name = record.description or (category.label_ro if category else record.category)
     if chosen is None and asset is None:
         flags.add(
@@ -1025,12 +1026,12 @@ def _asset_charge(
     life_months = years * 12
     monthly_cap = rules.car_monthly_cap if asset is not None and asset.car_cap else None
     months, charge, over_cap = depreciation_for_year(
-        value, record.date, life_months, year, monthly_cap
+        value, in_use, life_months, year, monthly_cap
     )
     share = min(max(record.share, ZERO), ONE)
     deductible = round_lei(charge * share)
     lost = over_cap + (charge - deductible)
-    first = date(record.date.year + record.date.month // 12, record.date.month % 12 + 1, 1)
+    first = date(in_use.year + in_use.month // 12, in_use.month % 12 + 1, 1)
     monthly = round_lei(value / life_months)
     ref = f"{rules.depreciation_method.legal_ref}; {rules.depreciation_start.legal_ref}"
     cap_ro = cap_en = ""
@@ -1044,18 +1045,18 @@ def _asset_charge(
         share_en = f" Business share {fmt_percent(share, 'en')}."
     how_ro = (
         f"Valoare {fmt_ro(value)} lei ÷ {life_months} luni = {fmt_ro(monthly)} lei/lună; pus în "
-        f"funcțiune {record.date:%d.%m.%Y}, amortizare din {first:%m.%Y}; {months} luni în "
+        f"funcțiune {in_use:%d.%m.%Y}, amortizare din {first:%m.%Y}; {months} luni în "
         f"{year}.{cap_ro}{share_ro} Dedus: {fmt_ro(deductible)} lei."
     )
     how_en = (
         f"Value {fmt_ro(value)} lei ÷ {life_months} months = {fmt_ro(monthly)} lei a month; put "
-        f"into use {record.date:%d.%m.%Y}, depreciation from {first:%m.%Y}; {months} months in "
+        f"into use {in_use:%d.%m.%Y}, depreciation from {first:%m.%Y}; {months} months in "
         f"{year}.{cap_en}{share_en} Deducted: {fmt_ro(deductible)} lei."
     )
     return AssetCharge(
         record_id=record.id,
         description=name,
-        put_into_use=record.date,
+        put_into_use=in_use,
         entry_value=round_lei(value),
         life_months=life_months,
         first_month=first,
@@ -1121,7 +1122,7 @@ def estimate_taxes(
     register: FiscalRegister,
     profile: Profile,
     *,
-    carried_losses: Decimal = ZERO,
+    carried_losses: Decimal | None = None,
 ) -> TaxEstimate:
     """CAS, CASS and income tax from the net income of the fiscal register.
 
@@ -1129,6 +1130,8 @@ def estimate_taxes(
     carried forward − CAS due − CASS due except the art. 174 alin. (6) difference.
     """
     rules = load_rules(register.year)
+    if carried_losses is None:
+        carried_losses = profile.carried_losses  # what the user declared; 0 by default
     flags = _Flags()
     steps: list[TaxStep] = []
     wage = rules.minimum_wage

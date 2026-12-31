@@ -52,7 +52,7 @@ async def test_failure_before_saving_releases_the_claim_so_the_retry_works(
 async def test_failure_while_reading_a_photo_leaves_no_file_behind(db_session, tmp_path) -> None:
     attempts = []
 
-    async def flaky_reader(data, mime, today):
+    async def flaky_reader(data, mime, today, lei_means="RON"):
         attempts.append(1)
         if len(attempts) == 1:
             raise RuntimeError("ocr crashed")

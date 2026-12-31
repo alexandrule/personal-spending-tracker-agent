@@ -23,6 +23,7 @@ import shutil
 import tempfile
 import zlib
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
@@ -377,8 +378,33 @@ async def read_receipt_image(
     mime: str,
     today: date,
     engines: list[ReceiptEngine] | None = None,
+    lei_means: str = "RON",
 ) -> ReadResult:
-    """Read a photographed receipt, an invoice image or a PDF. Never raises."""
+    """Read a photographed receipt, an invoice image or a PDF. Never raises.
+
+    ``lei_means`` is the currency of a receipt printed in "lei" for this user ("RON" for
+    Romania, "MDL" for Moldova). The receipt readers report lei as RON; for another
+    meaning the entries are relabelled here.
+    NOTE FOR MOLDOVA: the readers do not tell "RON" from "lei" apart, so with
+    ``lei_means="MDL"`` a receipt that says RON explicitly is relabelled too.
+    """
+    result = await _read_receipt_image(image_bytes, mime, today, engines)
+    wanted = (lei_means or "RON").strip().upper()
+    if wanted == "RON" or not result.entries:
+        return result
+    entries = tuple(
+        replace(entry, currency=wanted) if entry.currency == "RON" else entry
+        for entry in result.entries
+    )
+    return replace(result, entries=entries)
+
+
+async def _read_receipt_image(
+    image_bytes: bytes,
+    mime: str,
+    today: date,
+    engines: list[ReceiptEngine] | None = None,
+) -> ReadResult:
     try:
         if not image_bytes or len(image_bytes) > _MAX_BYTES:
             return _UNREADABLE

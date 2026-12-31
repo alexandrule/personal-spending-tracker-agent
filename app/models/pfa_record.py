@@ -1,3 +1,4 @@
+import datetime as dt
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -5,6 +6,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
@@ -35,13 +37,18 @@ class PfaRecord(Base):
 
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
-    amount_ron: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    # Amounts are in the book currency of the user's country (RON for Romania, MDL for
+    # Moldova), written on every record so no export or query has to guess it.
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    book_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="RON")
     payment: Mapped[str] = mapped_column(String(8), nullable=False)
+    # True while "bank" was assumed because the message did not say how it was paid.
+    payment_assumed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     doc_type: Mapped[str] = mapped_column(String(16), nullable=False)
     doc_number: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     counterparty: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    vat_amount_ron: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    vat_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     category: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     deductibility: Mapped[str] = mapped_column(String(16), nullable=False, default="full")
     share: Mapped[Decimal] = mapped_column(Numeric(5, 4), nullable=False, default=Decimal(1))
@@ -49,6 +56,12 @@ class PfaRecord(Base):
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     original_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     fx_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 6), nullable=True)
+    # Fixed assets: useful life chosen by the user and the date put into use (NULL: the
+    # catalogue default and the purchase date). Receipts: buyer's fiscal code printed?
+    useful_life_years: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # ``dt.date``: inside this class the name ``date`` is the column above.
+    put_into_use: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
+    buyer_code_on_receipt: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     raw_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(8), nullable=False, default="text")

@@ -1,48 +1,68 @@
-"""The bookkeeping core as the platform sees it: a bundle of injected callables.
+"""The bookkeeping core as the platform sees it: readers, exchange rates and countries.
 
 The platform never imports ``app.pfa.reader`` and friends at import time; the real
 functions are resolved inside ``load_core`` so tests can pass fakes and the app
 still starts while the public bot is disabled.
+
+Reading a message and looking up a rate are the same for every country (they take the
+country's currency as an argument). Everything that depends on tax rules (classifying,
+the registers, the tax estimate, the exports) is reached through the user's ``Country``
+object from ``app.pfa.countries``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.pfa.types import Entry, Profile, ReadResult, Record, Treatment
+    from app.pfa.countries import Country
+    from app.pfa.types import ReadResult
+
+DEFAULT_COUNTRY = "RO"
+
+
+class UnknownCountry(RuntimeError):
+    """A user's country has no rules registered: nothing may be filed or computed."""
 
 
 @dataclass(frozen=True)
 class PfaCore:
-    read_message: Callable[[str, date], ReadResult]
-    read_receipt_image: Callable[[bytes, str, date], Awaitable[ReadResult]]
-    rate_to_ron: Callable[[str, date], Awaitable[Decimal | None]]
-    classify: Callable[[Entry, Profile], Treatment]
-    build_journal: Callable[[Sequence[Record], int], Any]
-    build_fiscal_register: Callable[[Sequence[Record], Profile], Any]
-    estimate_taxes: Callable[[Any, Profile], Any]
-    export_xlsx: Callable[[Any, Any, Any, str], bytes]
-    export_pdf: Callable[[Any, Any, Any, str], bytes]
-    year_summary_text: Callable[[Any, Any, str], str]
+    # read_message(text, today, default_currency, lei_means) -> ReadResult
+    read_message: Callable[[str, date, str, str], ReadResult]
+    # read_receipt_image(data, mime, today, lei_means) -> ReadResult
+    read_receipt_image: Callable[[bytes, str, date, str], Awaitable[ReadResult]]
+    # rate(currency, on_date, base) -> units of base per one unit of currency, or None
+    rate: Callable[[str, date, str], Awaitable[Decimal | None]]
+    # Country code -> country object; the order is the order shown at sign-up.
+    countries: Mapping[str, Country]
+
+    def country(self, code: str) -> Country:
+        """The rules of one country. Never falls back to another country."""
+        try:
+            return self.countries[code]
+        except KeyError:
+            raise UnknownCountry(code) from None
+
+    @property
+    def default_country(self) -> str:
+        if DEFAULT_COUNTRY in self.countries:
+            return DEFAULT_COUNTRY
+        return next(iter(self.countries))
 
 
 def load_core() -> PfaCore:
-    from app.pfa import classifier, export, fx, ocr, reader, register, summary
+    from app.pfa import countries, fx, ocr, reader
+
+    async def read_receipt_image(data: bytes, mime: str, today: date, lei_means: str):
+        return await ocr.read_receipt_image(data, mime, today, lei_means=lei_means)
 
     return PfaCore(
         read_message=reader.read_message,
-        read_receipt_image=ocr.read_receipt_image,
-        rate_to_ron=fx.rate_to_ron,
-        classify=classifier.classify,
-        build_journal=register.build_journal,
-        build_fiscal_register=register.build_fiscal_register,
-        estimate_taxes=register.estimate_taxes,
-        export_xlsx=export.export_xlsx,
-        export_pdf=export.export_pdf,
-        year_summary_text=summary.year_summary_text,
+        read_receipt_image=read_receipt_image,
+        rate=fx.rate,
+        countries={country.code: country for country in countries.all_countries()},
     )

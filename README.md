@@ -344,6 +344,80 @@ After pulling changes that add database tables, apply migrations before using th
 docker compose run --rm api python -m alembic upgrade head
 ```
 
+## Public freelancer bot
+
+A second, separate Telegram bot lives in this repository beside the private tracker: a public bookkeeping bot for freelancers. A freelancer texts or photographs an expense or an income and the bot files it in their books (for Romania: *Registrul-jurnal de încasări și plăți* and *Registrul de evidență fiscală*), exports them as Excel and PDF, and estimates tax and social contributions. It has its own bot token, webhook (`/pfa/telegram/webhook`), tables (`pfa_*`) and file storage, and never reads or writes the private tracker's data. It answers `404` until it has a token. The landing pages under `/` (`app/web/`) are public and need no API key.
+
+Layout:
+
+- `app/pfa/` is the bookkeeping core in plain Python: reading messages and receipts, exchange rates, the tax rules as data (`app/pfa/rules/2026.json`, rendered to [docs/pfa-tax-rules.md](docs/pfa-tax-rules.md)), the registers and the exports.
+- `app/pfa/countries.py` is the registry of countries. Each country object carries its book currency, what the bare word "lei" means, its tax regimes and the functions for classifying, the registers, the tax estimate and the exports. The bot always calls through the user's own country; Romania is registered today, and with a second country registered the bot asks for the country first at sign-up.
+- `app/services/pfa/` is the conversation, billing and storage; `app/api/routes/pfa_telegram.py` is the webhook.
+
+### Setting it up
+
+1. Create a new bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and copy its token. Use a different bot from the private tracker.
+2. Set the environment variables (see `.env.example`; in production the two secrets go in `.kamal/secrets`):
+
+   | Variable | Meaning |
+   | --- | --- |
+   | `PFA_TELEGRAM_BOT_TOKEN` | Token from BotFather. Empty switches the public bot off. |
+   | `PFA_TELEGRAM_WEBHOOK_SECRET` | Long random value Telegram sends with every update. Required in production. |
+   | `PFA_STORAGE_DIR` | Folder for receipt photos and PDFs. Mount a persistent volume there. |
+   | `PFA_MAX_FILE_MB` | Largest photo or PDF accepted (default 10). |
+   | `PFA_TRIAL_DAYS` | Free trial length (default 14). |
+   | `PFA_PRICE_STARS` | Monthly price in Telegram Stars (default 600). |
+   | `PFA_PAYMENT_LINK_URL` | Optional second "pay" button. Payments made there are not credited automatically. |
+   | `PFA_RATE_LIMIT_PER_MINUTE` | Updates one chat may send per minute (default 30). |
+   | `PFA_BOT_USERNAME` | Bot username without `@`, for the "open in Telegram" link on the landing pages. |
+   | `PFA_VISION_BASE_URL`, `PFA_VISION_API_KEY`, `PFA_VISION_MODEL` | Optional OpenAI-compatible vision model for receipt photos Tesseract cannot read. Off unless all three are set; when on, those photos are sent to that provider. |
+   | `PFA_PDF_FONT_DIR` | Optional folder with `DejaVuSans.ttf` and `DejaVuSans-Bold.ttf` for the PDF export. |
+   | `PUBLIC_BASE_URL` | Public HTTPS address of the API, used when registering the webhook. |
+
+3. Apply the migrations (`python -m alembic upgrade head`), then register the webhook once:
+
+   ```bash
+   python scripts/set_pfa_webhook.py                    # local
+   kamal app exec 'python scripts/set_pfa_webhook.py'   # production
+   ```
+
+   This points Telegram at `<PUBLIC_BASE_URL>/pfa/telegram/webhook` with the secret. The webhook is checked by its secret token and limited per chat; it is exempt from the per-address rate limit (`RATE_LIMIT_ENABLED`), because Telegram delivers every user's updates from the same few addresses.
+
+### Tesseract and fonts
+
+Receipt photos are read locally with Tesseract and the Romanian language data; PDF invoices with `pdftotext`; the PDF export needs the DejaVu fonts for Romanian diacritics. The Docker image installs all of them. Outside Docker:
+
+```bash
+sudo apt-get install tesseract-ocr tesseract-ocr-ron poppler-utils fonts-dejavu-core
+```
+
+Without Tesseract the bot still works for text messages and asks the user to type what a photo says.
+
+### Payments in Telegram Stars
+
+After the free trial the bot stops filing new entries and offers a monthly plan paid in Telegram Stars (currency `XTR`), Telegram's own payment unit for digital services, so no payment provider or card data is handled here. `/abonament` shows a button that opens a 30-day Stars subscription; if that link cannot be created the bot sends a plain 30-day invoice instead. Telegram asks the bot to confirm each checkout (`pre_checkout_query`), then sends `successful_payment`, which extends `paid_until` and is recorded once per charge id in `pfa_payments`. The user's data stays readable and exportable (`/registru`, `/export`, `/datele_mele`) when the plan has lapsed.
+
+### Commands
+
+`/start`, `/ajutor`, `/registru [an]`, `/export [an]`, `/anuleaza`, `/sterge N`, `/plata [N] numerar|bancă`, `/nume Prenume Nume`, `/abonament`, `/datele_mele` (everything stored about the user, as a file), `/sterge_cont` (deletes the account, records and files), `/limba`.
+
+### Tests
+
+```bash
+.venv/bin/python -m pytest tests/pfa tests/pfa_platform tests/pfa_e2e tests/test_web.py -q
+```
+
+`tests/pfa` covers the core, `tests/pfa_platform` the conversation with a fake Telegram and scripted core, and `tests/pfa_e2e` runs a whole conversation from `/start` to the exported registers with the real core (and the real Tesseract when it is installed). `docs/pfa-tax-rules.md` is generated; after changing rule data run `python -m app.pfa.rules.doc 2026`.
+
+### Honest limits
+
+- **It is not tax advice.** The figures are estimates to check before filing.
+- The tax rules were compiled from secondary sources, not from the official law texts. Every rule carries its legal reference and a confidence mark, and many are marked "de verificat" (to be checked) until an accountant or the law texts confirm them. The bot shows the reference and the mark with each filed expense; the full list is in [docs/pfa-tax-rules.md](docs/pfa-tax-rules.md).
+- The books are built for Romanian PFAs taxed on real income (*sistem real*). Users on the income norm can file entries, but their tax is not computed by these rules.
+- The caps set in euro deduct nothing until an annual average EUR rate is supplied to the register.
+- When a message does not say how something was paid, "bank" is assumed, said in the reply and counted in `/registru` until the user confirms or corrects it.
+- Exchange rates come from the National Bank of Romania; when a rate cannot be fetched the bot asks for the amount in lei instead of guessing.
+
 ## TODO
 
 - Add voice input with local or configurable transcription.

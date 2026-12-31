@@ -1,4 +1,8 @@
-"""Exchange rates to RON from the National Bank of Romania (BNR) public XML feeds.
+"""Exchange rates into a book currency, one official provider per currency.
+
+``rate(currency, on_date, base)`` looks up the provider registered for ``base`` (see the
+provider registry at the end of the file). Base RON is served by the National Bank of
+Romania (BNR) public XML feeds described below.
 
 Feeds (same XML shape, a ``Cube`` per banking day with ``Rate`` children):
 
@@ -179,14 +183,61 @@ _default = BnrRates()
 
 
 def set_fetcher(fetcher: Fetcher | None) -> None:
-    """Replace the fetcher used by ``rate_to_ron`` (tests, or a shared HTTP client)."""
+    """Replace the fetcher used for base RON (tests, or a shared HTTP client)."""
     global _default
     _default = BnrRates(fetcher)
 
 
-async def rate_to_ron(currency: str, on_date: date) -> Decimal | None:
-    """RON per one unit of ``currency`` on ``on_date``; ``None`` when it cannot be fetched."""
+async def _bnr_rate(currency: str, on_date: date) -> Decimal | None:
+    return await _default.rate(currency, on_date)
+
+
+# --------------------------------------------------------------------------- providers
+#
+# One provider per book currency ("base"): an async callable ``(currency, on_date)`` that
+# returns how many units of the base one unit of ``currency`` is worth, or ``None``.
+# A provider answers for its own central bank only; rates are never crossed between banks.
+Provider = Callable[[str, date], Awaitable[Decimal | None]]
+
+_PROVIDERS: dict[str, Provider] = {
+    "RON": _bnr_rate,  # National Bank of Romania (BNR), above
+    # "MDL": <National Bank of Moldova (BNM) provider>
+    # SLOT FOR MOLDOVA: write the BNM provider (official rates, MDL per one unit) and
+    # register it here or with ``register_provider("MDL", provider)``. Until then
+    # ``rate(..., base="MDL")`` returns None and the bot asks the user for the amount.
+}
+
+
+def register_provider(base: str, provider: Provider) -> None:
+    """Set (or replace) the rate provider for one book currency."""
+    _PROVIDERS[base.strip().upper()] = provider
+
+
+def provider_bases() -> tuple[str, ...]:
+    return tuple(sorted(_PROVIDERS))
+
+
+async def rate(currency: str, on_date: date, base: str = "RON") -> Decimal | None:
+    """Units of ``base`` per one unit of ``currency`` on ``on_date``.
+
+    ``None`` when there is no provider for ``base`` or the rate cannot be fetched: it never
+    guesses. The same currency as the base is always 1.
+    """
+    base = (base or "").strip().upper()
+    currency = (currency or "").strip().upper()
+    if not currency or not base:
+        return None
+    if currency == base:
+        return Decimal(1)
+    provider = _PROVIDERS.get(base)
+    if provider is None:
+        return None
     try:
-        return await _default.rate(currency, on_date)
+        return await provider(currency, on_date)
     except Exception:  # noqa: BLE001 - contract: never raise, return None
         return None
+
+
+async def rate_to_ron(currency: str, on_date: date) -> Decimal | None:
+    """RON per one unit of ``currency`` on ``on_date``; ``None`` when it cannot be fetched."""
+    return await rate(currency, on_date, "RON")

@@ -2,7 +2,8 @@
 
 Everything under ``app/pfa`` is plain Python (standard library only, apart from
 the export module) so it can be tested without a database and reused outside
-the API. Money is always ``Decimal``; the books are kept in RON.
+the API. Money is always ``Decimal``. The books are kept in the country's own currency
+(the "book currency": RON for Romania, MDL for Moldova; see ``app/pfa/countries.py``).
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ class Entry:
     vat_amount: Decimal | None = None
     confidence: Decimal = Decimal("0.800")
     raw: str = ""
+    # Receipts only: True/False when the reader could tell whether the buyer's fiscal code
+    # (CUI / CIF / CNP) is printed on the receipt; None when unknown or not a receipt.
+    buyer_code_on_receipt: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,15 @@ class Profile:
     vat_payer: bool = False
     # True when the person is also an employee or pensioner (changes social contributions).
     has_other_insurance: bool = False
+    # Which country's rules apply (key in ``app.pfa.countries``) and the tax regime chosen
+    # at sign-up (one of that country's ``regimes`` keys, or "unknown").
+    country: str = "RO"
+    regime: str = "sistem_real"
+    # Finer facts behind ``has_other_insurance``; None means the user was not asked.
+    salary_at_least_6_min_wages: bool | None = None
+    pensioner: bool = False
+    # Fiscal losses of earlier years still available, in the book currency.
+    carried_losses: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -77,28 +90,40 @@ class Treatment:
     question_en: str | None = None
     source: str = ""  # the legal reference this treatment rests on
     explanation_ro: str = ""
+    label_en: str = ""
+    explanation_en: str = ""
+    needs_review: bool = False  # the rule is not confirmed: the bot shows "de verificat"
+    # "mixed" was answered and the law gives no percentage: ``share`` is 0 until the user
+    # states the business part; ``question_ro``/``question_en`` hold the follow-up question.
+    needs_share: bool = False
 
 
 @dataclass(frozen=True)
 class Record:
-    """One filed entry, in RON, ready for the registers."""
+    """One filed entry, in the book currency of the user's country, ready for the registers."""
 
     id: str
     kind: EntryKind
     date: dt.date
-    amount_ron: Decimal  # VAT included
+    amount: Decimal  # VAT included, in the book currency (RON for Romania, MDL for Moldova)
     payment: Payment
     doc_type: str
     doc_number: str
     description: str
     counterparty: str | None = None
-    vat_amount_ron: Decimal | None = None
+    vat_amount: Decimal | None = None  # in the book currency
     # Expense treatment (ignored for income).
     category: str = ""
     deductibility: Deductibility = "full"
-    share: Decimal = Decimal("1")
+    share: Decimal = Decimal(1)
     cap_key: str | None = None
-    # Original amount when the payment was not in RON.
+    # Original amount when the payment was not in the book currency.
     original_amount: Decimal | None = None
     original_currency: str | None = None
     fx_rate: Decimal | None = None
+    # Fixed assets: the useful life chosen by the user (years) and the date the asset was
+    # put into use; None means "use the catalogue default" and "the purchase date".
+    useful_life_years: int | None = None
+    put_into_use: dt.date | None = None
+    # Receipts: whether the buyer's fiscal code is printed on it (None: unknown).
+    buyer_code_on_receipt: bool | None = None

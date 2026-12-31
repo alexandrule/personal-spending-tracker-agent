@@ -23,7 +23,7 @@ def income(rid: str, amount: str, day: date = date(2026, 1, 10), **kwargs) -> Re
         id=rid,
         kind="income",
         date=day,
-        amount_ron=D(amount),
+        amount=D(amount),
         doc_type="factura",
         doc_number=f"F{rid}",
         description="Servicii",
@@ -37,7 +37,7 @@ def expense(rid: str, amount: str, category: str, day: date = date(2026, 3, 5), 
     kwargs.setdefault("doc_number", f"D{rid}")
     kwargs.setdefault("description", category)
     return Record(
-        id=rid, kind="expense", date=day, amount_ron=D(amount), category=category, **kwargs
+        id=rid, kind="expense", date=day, amount=D(amount), category=category, **kwargs
     )
 
 
@@ -108,7 +108,7 @@ def test_journal_notes_the_foreign_currency_amount_and_keeps_gross_amounts():
         "455.00",
         "software",
         description="GitHub",
-        vat_amount_ron=D("79"),
+        vat_amount=D("79"),
         original_amount=D("100"),
         original_currency="USD",
         fx_rate=D("4.55"),
@@ -494,8 +494,8 @@ def test_expensed_item_at_the_threshold_is_flagged():
 
 def test_vat_payer_is_net_of_vat_and_non_payer_is_gross():
     records = [
-        income("1", "12100", vat_amount_ron=D("2100")),
-        expense("2", "1210", "software", vat_amount_ron=D("210")),
+        income("1", "12100", vat_amount=D("2100")),
+        expense("2", "1210", "software", vat_amount=D("210")),
     ]
     payer = build_fiscal_register(records, VAT_PAYER)
     assert (payer.gross_income, payer.total_deductible, payer.net_income) == (

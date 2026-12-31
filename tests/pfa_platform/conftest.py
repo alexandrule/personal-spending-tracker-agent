@@ -1,5 +1,6 @@
 """Fakes for the public PFA bot: a Telegram that records calls and a scripted core."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 from sqlalchemy.orm import Session
 
+from app.pfa.countries import Country, Regime
 from app.pfa.types import Entry, ReadResult, Treatment
 from app.services.pfa.billing import StarsCheckout
 from app.services.pfa.bot_service import PfaBotConfig, PfaBotService
@@ -79,7 +81,9 @@ class FakeTelegram:
         return [button for row in markup.get("inline_keyboard", []) for button in row]
 
 
-def fake_read_message(text: str, today: date, default_currency: str = "RON") -> ReadResult:
+def fake_read_message(
+    text: str, today: date, default_currency: str = "RON", lei_means: str | None = None
+) -> ReadResult:
     """Scripted reader: "laptop 4200 factura 1234", "hartie 45; toner 120", "? ceva 10"."""
     if text.startswith("boom"):
         raise ValueError(f"reader failed on: {text}")
@@ -90,7 +94,9 @@ def fake_read_message(text: str, today: date, default_currency: str = "RON") -> 
     for chunk in text.lstrip("? ").split(";"):
         words = chunk.split()
         amount = next(Decimal(w) for w in words if w.replace(".", "", 1).isdigit())
-        currency = next((w for w in words if w in ("EUR", "USD", "CHF")), "RON")
+        currency = next((w for w in words if w in ("EUR", "USD", "CHF", "RON", "MDL")), default_currency)
+        if "lei" in words:
+            currency = lei_means or default_currency
         number = words[words.index("factura") + 1] if "factura" in words else None
         entries.append(
             Entry(
@@ -100,6 +106,7 @@ def fake_read_message(text: str, today: date, default_currency: str = "RON") -> 
                 description=words[0],
                 doc_type="factura" if number else None,
                 doc_number=number,
+                payment="cash" if "numerar" in words else ("bank" if "card" in words else None),
                 raw=chunk.strip(),
             )
         )
@@ -123,16 +130,55 @@ def fake_classify(entry: Entry, profile: Any) -> Treatment:
             question_ro="Folosești telefonul doar pentru activitate?",
             question_en="Do you use the phone only for the business?",
         )
+    if entry.description == "benzina":
+        return Treatment(
+            category="combustibil",
+            label_ro="combustibil",
+            deductibility="limited",
+            share=Decimal("0.5"),
+            question_ro="Mașina este folosită doar pentru activitate?",
+            question_en="Is the car used only for the business?",
+            source="art. test alin. (7) [C2]",
+        )
     return Treatment(
-        category="echipamente", label_ro="echipamente", deductibility="full", share=Decimal(1)
+        category="echipamente",
+        label_ro="echipamente",
+        label_en="equipment",
+        deductibility="full",
+        share=Decimal(1),
+        source="art. test alin. (4) [C1]",
+        needs_review=entry.description == "toner",
     )
+
+
+def fake_apply_answer(treatment: Treatment, answer: str, share=None, *, profile=None) -> Treatment:
+    """Like the real core: fuel has a fixed mixed share, the phone needs the user's share."""
+    answered = replace(treatment, question_ro=None, question_en=None, needs_share=False)
+    if answer == "personal":
+        return replace(answered, deductibility="none", share=Decimal(0), cap_key=None)
+    if answer == "business":
+        return replace(answered, deductibility="full", share=Decimal(1))
+    if treatment.category == "combustibil":
+        return replace(answered, deductibility="limited", share=Decimal("0.5"))
+    if share is None:
+        return replace(
+            answered,
+            deductibility="limited",
+            share=Decimal(0),
+            needs_share=True,
+            question_ro="Ce procent din telefonie este pentru activitate?",
+            question_en="What percentage of the phone is for the business?",
+        )
+    return replace(answered, deductibility="limited", share=share)
 
 
 async def fake_rate(currency: str, on_date: date) -> Decimal | None:
     return {"EUR": Decimal("5.0000")}.get(currency)
 
 
-async def fake_read_receipt_image(data: bytes, mime: str, today: date) -> ReadResult:
+async def fake_read_receipt_image(
+    data: bytes, mime: str, today: date, lei_means: str = "RON"
+) -> ReadResult:
     if data.startswith(b"blank"):
         return ReadResult(status="not_an_entry")
     return ReadResult(
@@ -150,14 +196,32 @@ async def fake_read_receipt_image(data: bytes, mime: str, today: date) -> ReadRe
     )
 
 
-def make_core(**overrides: Any) -> PfaCore:
+def make_country(code: str = "RO", **overrides: Any) -> Country:
+    """A scripted country: the registers and exports are tuples and tagged bytes."""
     parts: dict[str, Any] = {
-        "read_message": fake_read_message,
-        "read_receipt_image": fake_read_receipt_image,
-        "rate_to_ron": fake_rate,
+        "code": code,
+        "name_ro": "România",
+        "name_en": "Romania",
+        "book_currency": "RON",
+        "lei_means": "RON",
+        "fx_base": "RON",
+        "regimes": (
+            Regime("sistem_real", "Sistem real", "Real income (sistem real)"),
+            Regime("norma", "Normă de venit", "Income norm", note_ro="Notă: la normă de venit…"),
+        ),
+        "regime_question_ro": "Cum este impozitat PFA-ul tău?",
+        "regime_question_en": "How is your PFA taxed?",
+        "currency_label_ro": "lei",
+        "currency_label_en": "RON",
         "classify": fake_classify,
+        "apply_answer": fake_apply_answer,
         "build_journal": lambda records, year: ("journal", year, list(records)),
-        "build_fiscal_register": lambda records, profile: ("register", list(records), profile),
+        # Like the real one: handed every year's records, it keeps the tax year's.
+        "build_fiscal_register": lambda records, profile: (
+            "register",
+            [r for r in records if r.date.year == profile.tax_year],
+            profile,
+        ),
         "estimate_taxes": lambda register, profile: ("taxes", profile),
         "export_xlsx": lambda journal, register, taxes, holder: (
             f"XLSX {holder} {[r.id for r in journal[2]]}".encode()
@@ -165,12 +229,35 @@ def make_core(**overrides: Any) -> PfaCore:
         "export_pdf": lambda journal, register, taxes, holder: (
             f"PDF {holder} {[r.id for r in journal[2]]}".encode()
         ),
+        "export_csv": lambda journal, holder="": f"CSV {holder}".encode(),
         "year_summary_text": lambda register, taxes, lang: (
             f"SUMMARY {lang} {register[2].tax_year} ids={[r.id for r in register[1]]}"
         ),
     }
     parts.update(overrides)
-    return PfaCore(**parts)
+    return Country(**parts)
+
+
+def make_core(countries: list[Country] | None = None, **overrides: Any) -> PfaCore:
+    """A core with one scripted country ("RO") unless ``countries`` lists others.
+
+    ``read_message``, ``read_receipt_image`` and ``rate_to_ron`` replace the readers and
+    the exchange rate; any other keyword replaces that function of the scripted country.
+    """
+    read_message = overrides.pop("read_message", fake_read_message)
+    read_receipt_image = overrides.pop("read_receipt_image", fake_read_receipt_image)
+    rate_to_ron = overrides.pop("rate_to_ron", fake_rate)
+
+    async def rate(currency: str, on_date: date, base: str = "RON") -> Decimal | None:
+        return await rate_to_ron(currency, on_date)
+
+    countries = countries if countries is not None else [make_country(**overrides)]
+    return PfaCore(
+        read_message=read_message,
+        read_receipt_image=read_receipt_image,
+        rate=rate,
+        countries={country.code: country for country in countries},
+    )
 
 
 class Bot:

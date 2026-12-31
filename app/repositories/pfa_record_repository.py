@@ -33,6 +33,22 @@ class PfaRecordRepository:
             query = query.where(extract("year", PfaRecord.date) == year)
         return list(self.db.scalars(query.order_by(PfaRecord.date, PfaRecord.seq)))
 
+    def count_payment_assumed(self, user_id: UUID, year: int) -> int:
+        """Active records of the year whose payment method (bank) was only assumed."""
+        return (
+            self.db.scalar(
+                select(func.count())
+                .select_from(PfaRecord)
+                .where(
+                    PfaRecord.user_id == user_id,
+                    PfaRecord.status == "active",
+                    PfaRecord.payment_assumed.is_(True),
+                    extract("year", PfaRecord.date) == year,
+                )
+            )
+            or 0
+        )
+
     def list_all(self, user_id: UUID) -> list[PfaRecord]:
         return list(
             self.db.scalars(

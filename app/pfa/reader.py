@@ -650,7 +650,8 @@ class _Amt:
     desc: str | None = None
 
 
-def _find_amounts(work: str, default_currency: str) -> list[_Amt]:
+def _find_amounts(work: str, lei: str) -> list[_Amt]:
+    """Amounts in ``work``; ``lei`` is the currency the bare word "lei" stands for."""
     out: list[_Amt] = []
     for m in _AMT_RE.finditer(work):
         num = m.group("num")
@@ -670,7 +671,7 @@ def _find_amounts(work: str, default_currency: str) -> list[_Amt]:
                 if _MDL_AFTER.match(after):
                     cur = "MDL"
                 else:
-                    cur = default_currency if default_currency in ("RON", "MDL") else "RON"
+                    cur = lei
         elif not m.group("k"):
             if _UNIT_RE.match(after) or re.match(r"[a-z]", after):
                 continue
@@ -912,7 +913,7 @@ def _extract_doc(buf: _Buf, piece: _Piece) -> None:
             buf.blank(*m.span("mark"))
 
 
-def _analyse(work: str, disp: str, hard: int, today: date, default_currency: str) -> _Piece:
+def _analyse(work: str, disp: str, hard: int, today: date, lei: str) -> _Piece:
     buf = _Buf(work, disp)
     piece = _Piece(hard=hard)
     for name, rx in _CUE_RX.items():
@@ -977,7 +978,7 @@ def _analyse(work: str, disp: str, hard: int, today: date, default_currency: str
         buf.blank(m.start(), m.end())
     piece.total = bool(_TOTAL_RE.search(buf.work))
     piece.each = bool(_EACH_RE.search(buf.work))
-    ams = _find_amounts(buf.work, default_currency)
+    ams = _find_amounts(buf.work, lei)
     for a, b in piece.late:
         buf.blank(a, b)
     if qty_pos is not None:
@@ -1186,8 +1187,27 @@ class _Cluster:
         return out
 
 
-def read_message(text: str, today: date, default_currency: str = "RON") -> ReadResult:
-    """Turn one chat message into entries, or say why not."""
+def read_message(
+    text: str, today: date, default_currency: str = "RON", lei_means: str | None = None
+) -> ReadResult:
+    """Turn one chat message into entries, or say why not.
+
+    ``default_currency`` is used when the message names no currency. ``lei_means`` says
+    which currency the bare word "lei"/"leu" stands for with this user: "RON" for Romania,
+    "MDL" for Moldova. Left out, it follows ``default_currency`` when that is RON or MDL
+    and is RON otherwise. Explicit words ("ron", "mdl", "lei moldovenești") always win.
+    """
+    return _read_message(text, today, default_currency, _resolve_lei(default_currency, lei_means))
+
+
+def _resolve_lei(default_currency: str, lei_means: str | None) -> str:
+    wanted = (lei_means or "").strip().upper()
+    if wanted in ("RON", "MDL"):
+        return wanted
+    return default_currency if default_currency in ("RON", "MDL") else "RON"
+
+
+def _read_message(text: str, today: date, default_currency: str, lei: str) -> ReadResult:
     raw = (text or "").strip()
     if not raw:
         return _NOT
@@ -1226,7 +1246,7 @@ def read_message(text: str, today: date, default_currency: str = "RON") -> ReadR
         pos = m.end() if m else end
     for a, b, h in bounds:
         if buf.work[a:b].strip():
-            pieces.append(_analyse(buf.work[a:b], buf.disp[a:b], h, today, default_currency))
+            pieces.append(_analyse(buf.work[a:b], buf.disp[a:b], h, today, lei))
 
     if not pieces:
         return _NOT

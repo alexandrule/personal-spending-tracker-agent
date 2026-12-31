@@ -20,6 +20,14 @@ def count(bot: Bot, model) -> int:
     return bot.db.scalar(select(func.count()).select_from(model))
 
 
+def assumed(count: int) -> str:
+    """The line /registru adds while some records still have an assumed payment method."""
+    return (
+        f"\n\nÎnregistrări cu plata „bancă” presupusă: {count}. "
+        "Corectează cu /plata N numerar."
+    )
+
+
 def stored_files(bot: Bot) -> list[Path]:
     base = bot.storage.base_dir
     return sorted(p for p in base.rglob("*") if p.is_file()) if base.exists() else []
@@ -32,7 +40,8 @@ async def test_photo_is_stored_read_and_filed(bot: Bot) -> None:
     assert bot.telegram.of("getFile")[-1]["file_id"] == "photo1"  # the largest size
     assert bot.telegram.last_text() == (
         "Trecut în registru: 45,50 lei · echipamente · deductibil integral · bon 77 · "
-        "10.03.2026 · nr. 1"
+        "10.03.2026 · nr. 1\n   Temei: art. test alin. (4) [C1]"
+        "\nPlată: bancă (presupus). Dacă ai plătit cash, răspunde „numerar”."
     )
     document = bot.db.scalar(select(PfaDocument))
     assert (document.sha256, document.mime, document.size) == (
@@ -133,7 +142,10 @@ async def test_registru_shows_the_core_summary_for_the_year(bot: Bot) -> None:
     await bot.text(ANA, "laptop 4200")
     await bot.text(ANA, "? ceva 10")  # pending: not in the books
     await bot.text(ANA, "/registru")
-    assert bot.telegram.last_text() == "SUMMARY ro 2026 ids=['1']"
+    assert bot.telegram.last_text() == (
+        "SUMMARY ro 2026 ids=['1']"
+        + assumed(1)
+    )
     await bot.text(ANA, "/registru 2025")
     assert bot.telegram.last_text() == "SUMMARY ro 2025 ids=[]"
     await bot.text(ANA, "/registru anul trecut")
@@ -175,14 +187,17 @@ async def test_sterge_removes_record_number_n(bot: Bot) -> None:
     await bot.text(ANA, "/sterge 2")
     assert bot.telegram.last_text().startswith("Am șters nr. 2")
     await bot.text(ANA, "/registru")
-    assert bot.telegram.last_text() == "SUMMARY ro 2026 ids=['1', '3']"
+    assert bot.telegram.last_text() == (
+        "SUMMARY ro 2026 ids=['1', '3']"
+        + assumed(2)
+    )
     await bot.text(ANA, "/sterge 2")
     assert bot.telegram.last_text() == "Nu ai nicio înregistrare cu nr. 2."
     await bot.text(ANA, "/sterge")
     assert bot.telegram.last_text() == "Scrie numărul înregistrării, de exemplu: /sterge 7"
     # Numbers are never reused.
     await bot.text(ANA, "mouse 80")
-    assert bot.telegram.last_text().endswith("nr. 4")
+    assert bot.telegram.last_text().splitlines()[0].endswith("nr. 4")
 
 
 async def test_datele_mele_sends_everything_as_json(bot: Bot) -> None:
@@ -196,7 +211,7 @@ async def test_datele_mele_sends_everything_as_json(bot: Bot) -> None:
     data = json.loads(sent["data"])
     assert data["user"]["telegram_chat_id"] == ANA
     assert data["user"]["regime"] == "sistem_real"
-    assert [r["amount_ron"] for r in data["records"]] == ["4200.00", "45.50"]
+    assert [r["amount"] for r in data["records"]] == ["4200.00", "45.50"]
     assert data["records"][0]["raw_text"] == "laptop 4200 factura 1234"
     assert data["documents"][0]["sha256"] == sha256_hex(RECEIPT)
     assert data["payments"][0]["telegram_payment_charge_id"] == "charge-1"
@@ -251,9 +266,15 @@ async def test_user_a_cannot_see_export_undo_or_delete_user_b_data(bot: Bot) -> 
 
     # See
     await bot.text(BOB, "/registru")
-    assert bot.telegram.last_text(BOB) == "SUMMARY ro 2026 ids=['2']"
+    assert bot.telegram.last_text(BOB) == (
+        "SUMMARY ro 2026 ids=['2']"
+        + assumed(1)
+    )
     await bot.text(ANA, "/registru")
-    assert bot.telegram.last_text(ANA) == "SUMMARY ro 2026 ids=['1', '2']"
+    assert bot.telegram.last_text(ANA) == (
+        "SUMMARY ro 2026 ids=['1', '2']"
+        + assumed(2)
+    )
     # Export
     await bot.text(BOB, "/export")
     bob_files = bot.telegram.of("sendDocument", BOB)

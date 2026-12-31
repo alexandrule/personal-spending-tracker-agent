@@ -5,6 +5,13 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 
+# Public freelancer bot: Tesseract (Romanian) reads receipt photos, pdftotext reads PDF
+# invoices, DejaVu fonts give the PDF export Romanian diacritics.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        tesseract-ocr tesseract-ocr-ron poppler-utils fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml README.md ./
 COPY app ./app
 COPY alembic ./alembic

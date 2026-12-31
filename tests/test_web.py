@@ -260,8 +260,6 @@ def test_main_app_serves_the_pages_without_an_api_key() -> None:
     from app.api.security import get_api_key
     from app.main import app
 
-    if not any(getattr(route, "path", None) == "/" for route in app.routes):
-        pytest.skip("web router is not registered in app.main yet")
     app.dependency_overrides[get_api_key] = lambda: "secret-key"
     try:
         client = TestClient(app)

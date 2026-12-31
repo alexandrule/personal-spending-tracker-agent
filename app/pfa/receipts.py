@@ -396,6 +396,7 @@ def read_receipt_text(ocr_text: str, today: date) -> ReadResult:
                 vat_amount=vat.quantize(_CENT) if vat is not None else None,
                 confidence=Decimal("0.850") if confident and when else Decimal("0.400"),
                 raw=ocr_text,
+                buyer_code_on_receipt=bool(buyer_id) if doc_type == "bon" else None,
             ),
         )
     if confident and when is not None:

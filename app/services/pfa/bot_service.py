@@ -15,7 +15,7 @@ import json
 import logging
 import traceback
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, Protocol
@@ -42,7 +42,7 @@ from app.services.pfa.billing import (
     extended_paid_until,
     is_our_invoice,
 )
-from app.services.pfa.core import PfaCore
+from app.services.pfa.core import PfaCore, UnknownCountry
 from app.services.pfa.rate_limit import ChatRateLimiter
 from app.services.pfa.storage import DocumentStorage, sha256_hex
 from app.services.pfa.telegram_client import PfaTelegramError
@@ -54,10 +54,14 @@ from app.services.pfa.texts import (
     fmt_number,
     lang_from_code,
     parse_amount,
+    parse_payment_word,
+    parse_share_text,
+    payment_text,
     t,
 )
 
 if TYPE_CHECKING:
+    from app.pfa.countries import Country
     from app.pfa.types import Entry, Profile, ReadResult, Record, Treatment
 
 logger = logging.getLogger(__name__)
@@ -65,11 +69,14 @@ logger = logging.getLogger(__name__)
 CENT = Decimal("0.01")
 DOC_TYPES = ("factura", "bon", "chitanta", "extras", "contract", "other")
 # Stages a pending record waits on, always asked in this order.
-STAGE_AMOUNT = "amount"  # no exchange rate: the user types the amount in lei
+STAGE_AMOUNT = "amount"  # no exchange rate: the user types the amount in the book currency
 STAGE_CONFIRM = "confirm"  # the reader was unsure
 STAGE_USE = "use"  # the classifier asks about business use
-STAGE_SHARE = "share"  # mixed use: which part is for the business
+STAGE_SHARE = "share"  # mixed use and no statutory percentage: the user states the part
+# One-tap answers to the share question; any other percentage can be typed ("30%").
 SHARE_CHOICES = {"p25": Decimal("0.25"), "p50": Decimal("0.50"), "p75": Decimal("0.75")}
+# Button answers to the business-use question -> the answer the core understands.
+USE_ANSWERS = {"full": "business", "mixed": "mixed", "personal": "personal"}
 
 try:
     BUCHAREST: Any = ZoneInfo("Europe/Bucharest")
@@ -161,13 +168,13 @@ def to_core_record(record: PfaRecord) -> Record:
         id=str(record.seq),
         kind=record.kind,  # type: ignore[arg-type]
         date=record.date,
-        amount_ron=record.amount_ron,
+        amount=record.amount,
         payment=record.payment,  # type: ignore[arg-type]
         doc_type=record.doc_type,
         doc_number=record.doc_number,
         description=record.description,
         counterparty=record.counterparty,
-        vat_amount_ron=record.vat_amount_ron,
+        vat_amount=record.vat_amount,
         category=record.category,
         deductibility=record.deductibility,  # type: ignore[arg-type]
         share=record.share,
@@ -175,7 +182,37 @@ def to_core_record(record: PfaRecord) -> Record:
         original_amount=record.original_amount,
         original_currency=record.original_currency,
         fx_rate=record.fx_rate,
+        useful_life_years=record.useful_life_years,
+        put_into_use=record.put_into_use,
+        buyer_code_on_receipt=record.buyer_code_on_receipt,
     )
+
+
+def to_core_entry(record: PfaRecord) -> Entry:
+    """The entry a filed record stands for, in the book currency (used to classify again)."""
+    return _core_types().Entry(
+        kind=record.kind,  # type: ignore[arg-type]
+        amount=record.amount,
+        currency=record.book_currency,
+        date=record.date,
+        description=record.description,
+        counterparty=record.counterparty,
+        payment=None if record.payment_assumed else record.payment,  # type: ignore[arg-type]
+        doc_type=record.doc_type,  # type: ignore[arg-type]
+        doc_number=record.doc_number or None,
+        vat_amount=record.vat_amount,
+        raw=record.raw_text or "",
+        buyer_code_on_receipt=record.buyer_code_on_receipt,
+    )
+
+
+def treatment_info(treatment: Treatment) -> dict[str, Any]:
+    """What the reply shows about a treatment: label, legal reference, "de verificat"."""
+    return {
+        "label": {"ro": treatment.label_ro, "en": treatment.label_en or treatment.label_ro},
+        "source": treatment.source,
+        "review": bool(treatment.needs_review),
+    }
 
 
 class PfaBotService:
@@ -305,6 +342,16 @@ class PfaBotService:
         return None, {}, None, {}
 
     async def _dispatch(self, kind: str, body: dict, chat_id: int, sender: dict) -> str:
+        try:
+            return await self._route(kind, body, chat_id, sender)
+        except UnknownCountry:
+            # The user's country has no rules loaded. Every handler resolves the country
+            # before it writes anything, so nothing was filed; never use another country's.
+            lang = lang_from_code(sender.get("language_code"))
+            self._say_chat(chat_id, t(lang, "country_unavailable"))
+            return "country_unavailable"
+
+    async def _route(self, kind: str, body: dict, chat_id: int, sender: dict) -> str:
         if kind == "pre_checkout":
             return self._on_pre_checkout(body, sender)
         user = self.users.get_by_chat_id(chat_id)
@@ -337,12 +384,28 @@ class PfaBotService:
     def _today(self) -> date:
         return self.now().astimezone(BUCHAREST).date()
 
+    def _country(self, user: PfaUser) -> Country:
+        """The rules of the user's own country; raises UnknownCountry, never falls back."""
+        return self.core.country(user.country)
+
     def _profile(self, user: PfaUser, year: int) -> Profile:
         return _core_types().Profile(
             tax_year=year,
             vat_payer=user.vat_payer,
             has_other_insurance=user.has_other_insurance,
+            country=user.country,
+            regime=user.regime,
+            salary_at_least_6_min_wages=user.salary_at_least_6_min_wages,
+            pensioner=user.pensioner,
+            carried_losses=user.carried_losses or Decimal(0),
         )
+
+    def _book_money(self, user: PfaUser, value: Decimal, currency: str | None = None) -> str:
+        """An amount in a book currency, named the way that country names it."""
+        country = self._country(user)
+        if currency is None or currency == country.book_currency:
+            return f"{fmt_number(value, user.language)} {country.currency_label(user.language)}"
+        return fmt_money(value, user.language, currency)
 
     def _create_user(self, chat_id: int, sender: dict) -> PfaUser:
         now = self.now()
@@ -352,10 +415,12 @@ class PfaBotService:
             display_name=_display_name(sender),
             trial_started_at=now,
             trial_ends_at=now + timedelta(days=self.config.trial_days),
+            country=self.core.default_country,
+            onboarding_state=onboarding.first_state(self.core),
         )
 
     def _start(self, user: PfaUser, welcome: bool = False) -> str:
-        pending_question = onboarding.question(user)
+        pending_question = onboarding.question(user, self.core)
         if pending_question is None:
             self._say(user, t(user.language, "welcome_back"))
             return "start"
@@ -372,7 +437,7 @@ class PfaBotService:
         argument = argument.strip()
         lang = user.language
         if command == "/start":
-            return self._start(user, welcome=user.onboarding_state == onboarding.STATE_REGIME)
+            return self._start(user, welcome=onboarding.is_first_question(user, self.core))
         if command in ("/ajutor", "/help"):
             self._say(user, t(lang, "help"))
             return "help"
@@ -394,6 +459,10 @@ class PfaBotService:
             }
             self._say(user, t(lang, "delete_confirm"), markup)
             return "delete_confirm"
+        if command in ("/nume", "/name"):
+            return self._set_name(user, argument)
+        if command in ("/plata", "/payment"):
+            return self._payment_command(user, argument)
         if command == "/registru":
             return self._summary(user, argument)
         if command == "/export":
@@ -425,21 +494,31 @@ class PfaBotService:
         return None
 
     def _books(self, user: PfaUser, year: int) -> tuple[list[Record], Any, Any, Profile]:
-        records = [to_core_record(r) for r in self.records.list_active(user.id, year)]
+        """The year's records, fiscal register and tax estimate, by the user's country."""
+        country = self._country(user)
+        # The register gets every year: assets bought earlier are still depreciated.
+        everything = [to_core_record(r) for r in self.records.list_active(user.id)]
+        records = [r for r in everything if r.date.year == year]
         profile = self._profile(user, year)
-        register = self.core.build_fiscal_register(records, profile)
-        taxes = self.core.estimate_taxes(register, profile)
+        register = country.build_fiscal_register(everything, profile)
+        taxes = country.estimate_taxes(register, profile)
         return records, register, taxes, profile
 
     def _summary(self, user: PfaUser, argument: str) -> str:
+        country = self._country(user)
         year = self._year(user, argument, "/registru")
         if year is None:
             return "year_usage"
         _, register, taxes, _ = self._books(user, year)
-        self._say(user, self.core.year_summary_text(register, taxes, user.language))
+        text = country.year_summary_text(register, taxes, user.language)
+        assumed = self.records.count_payment_assumed(user.id, year)
+        if assumed:
+            text += "\n\n" + t(user.language, "summary_payment_assumed", n=assumed)
+        self._say(user, text)
         return "summary"
 
     def _export(self, user: PfaUser, argument: str) -> str:
+        country = self._country(user)
         year = self._year(user, argument, "/export")
         if year is None:
             return "year_usage"
@@ -447,10 +526,10 @@ class PfaBotService:
         if not records:
             self._say(user, t(user.language, "no_records", year=year))
             return "no_records"
-        journal = self.core.build_journal(records, year)
+        journal = country.build_journal(records, year)
         holder = user.holder_name or user.display_name or ""
-        xlsx = self.core.export_xlsx(journal, register, taxes, holder)
-        pdf = self.core.export_pdf(journal, register, taxes, holder)
+        xlsx = country.export_xlsx(journal, register, taxes, holder)
+        pdf = country.export_pdf(journal, register, taxes, holder)
         chat_id = user.telegram_chat_id
         caption = t(user.language, "export_caption", year=year)
         xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -466,8 +545,49 @@ class PfaBotService:
         )
         return "export"
 
+    def _set_name(self, user: PfaUser, argument: str) -> str:
+        """/nume Prenume Nume: the holder's name printed on the registers."""
+        lang = user.language
+        name = " ".join(argument.split())[:255]
+        if not name:
+            current = user.holder_name or user.display_name or t(lang, "name_none")
+            self._say(user, t(lang, "name_usage", name=current))
+            return "name_usage"
+        user.holder_name = name
+        self._say(user, t(lang, "name_set", name=name))
+        return "name_set"
+
+    def _payment_command(self, user: PfaUser, argument: str) -> str:
+        """/plata numerar · /plata 7 banca: fix how a record was paid."""
+        lang = user.language
+        words = argument.split()
+        record: PfaRecord | None = None
+        if words and words[0].isdigit():
+            record = self.records.get_by_seq(user.id, int(words[0]))
+            if record is None or record.status == "deleted":
+                self._say(user, t(lang, "record_missing", n=words[0]))
+                return "record_missing"
+            words = words[1:]
+        method = parse_payment_word(" ".join(words))
+        if method is None:
+            self._say(user, t(lang, "payment_usage"))
+            return "payment_usage"
+        return self._set_payment(user, record or self.records.last_live(user.id), method)
+
+    def _set_payment(self, user: PfaUser, record: PfaRecord | None, method: str) -> str:
+        lang = user.language
+        if record is None:
+            self._say(user, t(lang, "payment_nothing"))
+            return "payment_nothing"
+        record.payment, record.payment_assumed = method, False
+        self._say(
+            user,
+            t(lang, "payment_set", brief=self._brief(user, record), method=payment_text(method, lang)),
+        )
+        return "payment_set"
+
     def _remove(self, user: PfaUser, record: PfaRecord) -> str:
-        brief = self._brief(user.language, record)
+        brief = self._brief(user, record)
         self._drop_record(user, record)
         self._say(user, t(user.language, "removed", n=record.seq, brief=brief))
         return "removed"
@@ -617,14 +737,14 @@ class PfaBotService:
         lang = user.language
         parts = data.split(":")
         if parts[0] == "ob" and len(parts) == 3:
-            if not onboarding.apply_answer(user, parts[1], parts[2]):
+            if not onboarding.apply_answer(user, self.core, parts[1], parts[2]):
                 notice.append(t(lang, "question_stale"))
                 return "stale"
-            next_question = onboarding.question(user)
+            next_question = onboarding.question(user, self.core)
             if next_question is not None:
                 self._say(user, *next_question)
                 return "onboarding"
-            self._say(user, onboarding.done_text(user, self.config.trial_days))
+            self._say(user, onboarding.done_text(user, self.core, self.config.trial_days))
             return "onboarding_done"
         if parts[0] == "del" and len(parts) == 2:
             if parts[1] != "yes":
@@ -661,25 +781,50 @@ class PfaBotService:
             return await self._pay_prompt(user)
         if stage == STAGE_CONFIRM and answer == "ok":
             return self._advance(user, record)
-        if stage == STAGE_USE and answer == "full":
-            return self._advance(user, record)  # the classifier's treatment stands
-        if stage == STAGE_USE and answer == "personal":
-            record.deductibility, record.share, record.cap_key = "none", Decimal(0), None
-            return self._advance(user, record)
-        if stage == STAGE_USE and answer == "mixed":
-            state = dict(record.pending or {})
+        if stage == STAGE_USE and answer in USE_ANSWERS:
+            return self._use_answered(user, record, USE_ANSWERS[answer])
+        if stage == STAGE_SHARE and answer in SHARE_CHOICES:
+            return self._share_given(user, record, SHARE_CHOICES[answer])
+        notice.append(t(lang, "question_stale"))
+        return "stale"
+
+    def _use_answered(self, user: PfaUser, record: PfaRecord, answer: str) -> str:
+        """Business, mixed or personal: the country's rules decide what that means."""
+        country = self._country(user)
+        profile = self._profile(user, record.date.year)
+        treatment = country.classify(to_core_entry(record), profile)
+        result = country.apply_answer(treatment, answer, profile=profile)
+        state = dict(record.pending or {})
+        self._apply_treatment(record, result, state)
+        if result.needs_share:
+            # No statutory percentage: nothing is deducted until the user states the part.
+            questions = dict(state.get("questions") or {})
+            questions[STAGE_SHARE] = {"ro": result.question_ro, "en": result.question_en}
+            state["questions"] = questions
             state["stages"] = [STAGE_SHARE, *state.get("stages", [])[1:]]
             record.pending = state
             self._ask(user, record)
             return "question"
-        if stage == STAGE_SHARE and answer in SHARE_CHOICES:
-            # Only the part used for the business can be deducted; the user states the part.
-            record.share = (record.share * SHARE_CHOICES[answer]).quantize(Decimal("0.0001"))
-            if record.deductibility == "full":
-                record.deductibility = "limited"
-            return self._advance(user, record)
-        notice.append(t(lang, "question_stale"))
-        return "stale"
+        record.pending = state
+        return self._advance(user, record)
+
+    def _share_given(self, user: PfaUser, record: PfaRecord, share: Decimal) -> str:
+        """The business part of a mixed-use expense, tapped (25/50/75%) or typed ("30%")."""
+        country = self._country(user)
+        profile = self._profile(user, record.date.year)
+        treatment = country.classify(to_core_entry(record), profile)
+        result = country.apply_answer(treatment, "mixed", share, profile=profile)
+        state = dict(record.pending or {})
+        self._apply_treatment(record, result, state)
+        record.pending = state
+        return self._advance(user, record)
+
+    def _apply_treatment(self, record: PfaRecord, treatment: Treatment, state: dict) -> None:
+        record.category = treatment.category[:64]
+        record.deductibility = treatment.deductibility
+        record.share = treatment.share
+        record.cap_key = treatment.cap_key
+        state["info"] = treatment_info(treatment)
 
     # ------------------------------------------------------------------ entries
 
@@ -688,12 +833,32 @@ class PfaBotService:
             return self._start(user)
         if not self._has_access(user):
             return await self._pay_prompt(user)
+        country = self._country(user)
+        pending = self.records.list_pending(user.id)
+
+        def waiting_on(stage: str) -> PfaRecord | None:
+            return next(
+                (r for r in pending if (r.pending or {}).get("stages", [None])[0] == stage), None
+            )
+
+        # A bare percentage answers the open "which part is for the business?" question.
+        share = parse_share_text(text, country.parse_share)
+        share_record = waiting_on(STAGE_SHARE)
+        amount_record = waiting_on(STAGE_AMOUNT)
+        # A bare number goes to an open "amount in lei?" question first, unless it has a "%".
+        answers_share = share is not None and share_record is not None
+        if answers_share and ("%" in text or amount_record is None):
+            return self._share_given(user, share_record, share)
         amount = parse_amount(text)
-        if amount is not None:
-            for record in self.records.list_pending(user.id):
-                if (record.pending or {}).get("stages", [None])[0] == STAGE_AMOUNT:
-                    return self._amount_given(user, record, amount)
-        result = self.core.read_message(text, self._today())
+        if amount is not None and amount_record is not None:
+            return self._amount_given(user, amount_record, amount)
+        # "numerar" / "cash" / "bancă" right after an entry fixes how it was paid.
+        method = parse_payment_word(text)
+        if method is not None:
+            return self._set_payment(user, self.records.last_live(user.id), method)
+        result = self.core.read_message(
+            text, self._today(), country.book_currency, country.lei_means
+        )
         if result.status == "not_an_entry" or not result.entries:
             self._say(user, t(user.language, "not_understood"))
             return "not_an_entry"
@@ -705,6 +870,7 @@ class PfaBotService:
             return self._start(user)
         if not self._has_access(user):
             return await self._pay_prompt(user)
+        country = self._country(user)
         if message.get("photo"):
             sizes = [s for s in message["photo"] if isinstance(s, dict)]
             meta = max(sizes, key=lambda s: s.get("file_size") or s.get("width") or 0)
@@ -741,7 +907,7 @@ class PfaBotService:
         stored_path = self.storage.save(user.id, data, mime)
         self._files_written.append(stored_path)
         document = self.documents.add(user.id, digest, mime[:64], len(data), stored_path)
-        result = await self.core.read_receipt_image(data, mime, self._today())
+        result = await self.core.read_receipt_image(data, mime, self._today(), country.lei_means)
         if result.status == "not_an_entry" or not result.entries:
             # Nothing filed: forget the file so the user can try the same photo again.
             self.documents.remove(user.id, document)
@@ -759,19 +925,23 @@ class PfaBotService:
         document_id: Any,
     ) -> str:
         lang = user.language
-        saved: list[str] = []
+        saved: list[PfaRecord] = []
+        lines: list[str] = []
         waiting: list[PfaRecord] = []
         for entry in result.entries:
-            record, label = await self._save_entry(user, entry, result, raw_text, source, document_id)
+            record, info = await self._save_entry(user, entry, result, raw_text, source, document_id)
             if record.status == "active":
-                saved.append(self._saved_line(lang, record, label))
+                saved.append(record)
+                lines.append(self._saved_line(user, record, info))
             else:
                 waiting.append(record)
         if len(saved) == 1:
-            self._say(user, f"{t(lang, 'saved')}: {saved[0]}")
+            text = f"{t(lang, 'saved')}: {lines[0]}"
         elif saved:
-            lines = "\n".join(f"• {line}" for line in saved)
-            self._say(user, f"{t(lang, 'saved')} ({len(saved)}):\n{lines}")
+            text = f"{t(lang, 'saved')} ({len(saved)}):\n" + "\n".join(f"• {ln}" for ln in lines)
+        if saved:
+            note = self._payment_note(lang, saved)
+            self._say(user, f"{text}\n{note}" if note else text)
         for record in waiting:
             self._ask(user, record)
         return "question" if waiting else "saved"
@@ -784,29 +954,33 @@ class PfaBotService:
         raw_text: str | None,
         source: str,
         document_id: Any,
-    ) -> tuple[PfaRecord, str | None]:
+    ) -> tuple[PfaRecord, dict[str, Any] | None]:
+        country = self._country(user)
+        book = country.book_currency
         entry_date = entry.date or self._today()
-        currency = (entry.currency or "RON").upper()
+        currency = (entry.currency or book).upper()
+        if currency == "LEI":
+            currency = country.lei_means
         stages: list[str] = []
         state: dict[str, Any] = {"questions": {}}
         original_amount = original_currency = fx_rate = None
-        vat_ron = _money(entry.vat_amount) if entry.vat_amount is not None else None
-        if currency == "RON":
-            amount_ron = _money(entry.amount)
+        vat = _money(entry.vat_amount) if entry.vat_amount is not None else None
+        if currency == book:
+            amount = _money(entry.amount)
         else:
             original_amount, original_currency = _money(entry.amount), currency[:3]
-            rate = await self.core.rate_to_ron(currency, entry_date)
+            rate = await self.core.rate(currency, entry_date, country.fx_base)
             if rate is None or rate <= 0:
-                # No rate: never guess one. Ask for the amount in lei.
+                # No rate: never guess one. Ask for the amount in the book currency.
                 stages.append(STAGE_AMOUNT)
-                amount_ron = Decimal("0.00")
+                amount = Decimal("0.00")
                 if entry.vat_amount is not None:
                     state["vat_original"] = str(entry.vat_amount)
-                vat_ron = None
+                vat = None
             else:
                 fx_rate = rate
-                amount_ron = _money(entry.amount * rate)
-                vat_ron = _money(entry.vat_amount * rate) if entry.vat_amount is not None else None
+                amount = _money(entry.amount * rate)
+                vat = _money(entry.vat_amount * rate) if entry.vat_amount is not None else None
         if result.status == "unsure":
             stages.append(STAGE_CONFIRM)
             state["questions"][STAGE_CONFIRM] = {"ro": result.question_ro, "en": result.question_en}
@@ -815,81 +989,67 @@ class PfaBotService:
             user.id,
             kind=entry.kind,
             date=entry_date,
-            amount_ron=amount_ron,
-            # The journal needs cash or bank; when the message does not say, bank is assumed.
+            amount=amount,
+            book_currency=book,
+            # The journal needs cash or bank. When the message does not say, bank is
+            # assumed, marked as assumed and said in the reply so the user can fix it.
             payment=entry.payment or "bank",
+            payment_assumed=entry.payment is None,
             doc_type=entry.doc_type if entry.doc_type in DOC_TYPES else "other",
             doc_number=(entry.doc_number or "")[:64],
             description=entry.description or "",
             counterparty=(entry.counterparty or None) and entry.counterparty[:255],
-            vat_amount_ron=vat_ron,
+            vat_amount=vat,
             original_amount=original_amount,
             original_currency=original_currency,
             fx_rate=fx_rate,
+            buyer_code_on_receipt=entry.buyer_code_on_receipt,
             raw_text=entry.raw or raw_text,
             source=source,
             document_id=document_id,
             status="active",
         )
-        label: str | None = None
         if entry.kind == "expense" and STAGE_AMOUNT not in stages:
-            ron_entry = replace(
-                entry, amount=amount_ron, currency="RON", vat_amount=vat_ron, date=entry_date
-            )
-            label = self._classify(user, record, ron_entry, stages, state)
+            self._classify(user, record, stages, state)
         if stages:
-            state["stages"], state["label"] = stages, label
+            state["stages"] = stages
             record.status, record.pending = "pending", state
         self.db.flush()
-        return record, label
+        return record, state.get("info")
 
-    def _classify(
-        self, user: PfaUser, record: PfaRecord, entry: Entry, stages: list[str], state: dict
-    ) -> str:
-        treatment: Treatment = self.core.classify(entry, self._profile(user, record.date.year))
-        record.category = treatment.category[:64]
-        record.deductibility = treatment.deductibility
-        record.share = treatment.share
-        record.cap_key = treatment.cap_key
+    def _classify(self, user: PfaUser, record: PfaRecord, stages: list[str], state: dict) -> None:
+        """First treatment of an expense; a question from the rules becomes a stage."""
+        country = self._country(user)
+        treatment = country.classify(
+            to_core_entry(record), self._profile(user, record.date.year)
+        )
+        self._apply_treatment(record, treatment, state)
         if treatment.question_ro or treatment.question_en:
             stages.append(STAGE_USE)
             state.setdefault("questions", {})[STAGE_USE] = {
                 "ro": treatment.question_ro,
                 "en": treatment.question_en,
             }
-        return treatment.label_ro
 
     def _amount_given(self, user: PfaUser, record: PfaRecord, amount: Decimal) -> str:
         state = dict(record.pending or {})
         stages = list(state.get("stages", []))[1:]
-        record.amount_ron = _money(amount)
+        record.amount = _money(amount)
         if record.original_amount:
-            record.fx_rate = (record.amount_ron / record.original_amount).quantize(
+            record.fx_rate = (record.amount / record.original_amount).quantize(
                 Decimal("0.000001")
             )
             if state.get("vat_original"):
-                record.vat_amount_ron = _money(Decimal(state["vat_original"]) * record.fx_rate)
+                record.vat_amount = _money(Decimal(state["vat_original"]) * record.fx_rate)
         if record.kind == "expense":
-            entry = _core_types().Entry(
-                kind="expense",
-                amount=record.amount_ron,
-                currency="RON",
-                date=record.date,
-                description=record.description,
-                counterparty=record.counterparty,
-                payment=record.payment,  # type: ignore[arg-type]
-                doc_type=record.doc_type,  # type: ignore[arg-type]
-                doc_number=record.doc_number or None,
-                vat_amount=record.vat_amount_ron,
-                raw=record.raw_text or "",
-            )
-            state["label"] = self._classify(user, record, entry, stages, state)
+            self._classify(user, record, stages, state)
         state["stages"] = [STAGE_AMOUNT, *stages]
         record.pending = state
         return self._advance(user, record)
 
     def _advance(self, user: PfaUser, record: PfaRecord) -> str:
         """The current question is answered: ask the next one, or file the record."""
+        lang = user.language
         state = dict(record.pending or {})
         stages = list(state.get("stages", []))[1:]
         if stages:
@@ -898,8 +1058,9 @@ class PfaBotService:
             self._ask(user, record)
             return "question"
         record.status, record.pending = "active", None
-        line = self._saved_line(user.language, record, state.get("label"))
-        self._say(user, f"{t(user.language, 'saved')}: {line}")
+        text = f"{t(lang, 'saved')}: {self._saved_line(user, record, state.get('info'))}"
+        note = self._payment_note(lang, [record])
+        self._say(user, f"{text}\n{note}" if note else text)
         return "saved"
 
     def _ask(self, user: PfaUser, record: PfaRecord) -> None:
@@ -919,6 +1080,7 @@ class PfaBotService:
                 "ask_amount",
                 currency=record.original_currency,
                 date=fmt_date(record.date, lang),
+                book=self._country(user).currency_label(lang),
             )
             rows = [cancel]
         elif stage == STAGE_CONFIRM:
@@ -931,34 +1093,41 @@ class PfaBotService:
                 [button("btn_use_mixed", "mixed"), button("btn_use_personal", "personal")],
             ]
         else:
-            text = t(lang, "ask_share")
+            text = asked.get(lang) or asked.get("ro") or t(lang, "ask_share")
+            text = f"{text}\n{t(lang, 'ask_share_hint')}"
             rows = [
                 [
                     {"text": f"{int(share * 100)}%", "callback_data": f"rc:{seq}:{answer}"}
                     for answer, share in SHARE_CHOICES.items()
-                ]
+                ],
+                cancel,
             ]
-        self._say(user, f"{text}\n\n{self._brief(lang, record)}", {"inline_keyboard": rows})
+        self._say(user, f"{text}\n\n{self._brief(user, record)}", {"inline_keyboard": rows})
 
-    def _amount_text(self, lang: str, record: PfaRecord) -> str:
-        if record.amount_ron == 0 and record.original_amount is not None:
-            return fmt_money(record.original_amount, lang, record.original_currency or "")
-        return fmt_money(record.amount_ron, lang)
+    def _amount_text(self, user: PfaUser, record: PfaRecord) -> str:
+        if record.amount == 0 and record.original_amount is not None:
+            return fmt_money(record.original_amount, user.language, record.original_currency or "")
+        return self._book_money(user, record.amount, record.book_currency)
 
-    def _brief(self, lang: str, record: PfaRecord) -> str:
-        parts = [t(lang, "record_no", n=record.seq), self._amount_text(lang, record)]
+    def _brief(self, user: PfaUser, record: PfaRecord) -> str:
+        parts = [t(user.language, "record_no", n=record.seq), self._amount_text(user, record)]
         if record.description:
             parts.append(record.description[:80])
         return " · ".join(parts)
 
-    def _saved_line(self, lang: str, record: PfaRecord, label: str | None) -> str:
-        amount = fmt_money(record.amount_ron, lang)
+    def _saved_line(self, user: PfaUser, record: PfaRecord, info: dict[str, Any] | None) -> str:
+        """One filed record: amount, category, deduction, document, date, number; then the
+        legal reference of the treatment and "de verificat" when the rule is unconfirmed."""
+        lang = user.language
+        info = info or {}
+        amount = self._book_money(user, record.amount, record.book_currency)
         if record.kind == "income":
             parts = [f"{t(lang, 'income')} {amount}"]
         else:
             parts = [amount]
-            if label or record.category:
-                parts.append(label or record.category)
+            label = (info.get("label") or {}).get(lang) or record.category
+            if label:
+                parts.append(label)
             parts.append(deductibility_text(record.deductibility, record.share, lang))
         document = doc_text(record.doc_type, record.doc_number, lang)
         if document:
@@ -968,4 +1137,19 @@ class PfaBotService:
             original = fmt_money(record.original_amount, lang, record.original_currency or "")
             parts.append(f"{original} × {fmt_number(record.fx_rate, lang, 4)}")
         parts.append(t(lang, "record_no", n=record.seq))
-        return " · ".join(parts)
+        line = " · ".join(parts)
+        basis = [t(lang, "legal_ref", source=info["source"])] if info.get("source") else []
+        if info.get("review"):
+            basis.append(t(lang, "review_flag"))
+        return f"{line}\n   {' · '.join(basis)}" if basis else line
+
+    @staticmethod
+    def _payment_note(lang: str, saved: list[PfaRecord]) -> str:
+        """Says that "bank" was only assumed for these records, and how to fix it."""
+        assumed = [record for record in saved if record.payment_assumed]
+        if not assumed:
+            return ""
+        if len(saved) == 1:
+            return t(lang, "payment_assumed_one")
+        numbers = ", ".join(str(record.seq) for record in assumed)
+        return t(lang, "payment_assumed_many", numbers=numbers, n=assumed[-1].seq)

@@ -10,10 +10,11 @@ from app.api.routes import (
     pfa_telegram,
     summary,
     telegram,
+    web,
 )
 from app.api.security import require_api_key
-from app.core.exception_handlers import register_exception_handlers
 from app.core.config import settings
+from app.core.exception_handlers import register_exception_handlers
 from app.core.middleware import InMemoryRateLimitMiddleware
 
 
@@ -28,12 +29,18 @@ def create_app() -> FastAPI:
             allow_headers=["*"],
         )
     if settings.rate_limit_enabled:
+        # Telegram delivers every user's updates from a few addresses (and a proxy hides
+        # even those), so a per-address limit would throttle all users at once. The
+        # webhooks are authenticated by their secret token and limited per chat instead.
         app.add_middleware(
             InMemoryRateLimitMiddleware,
             requests_per_minute=settings.rate_limit_per_minute,
+            exempt_paths=("/telegram/webhook", "/pfa/telegram/webhook"),
         )
     register_exception_handlers(app)
     app.include_router(health.router)
+    # Public landing pages of the freelancer bot: no API key.
+    app.include_router(web.router)
     # /health stays open for the proxy healthcheck; the Telegram webhook is
     # authenticated by its own secret token and chat allowlist.
     protected = [Depends(require_api_key)]

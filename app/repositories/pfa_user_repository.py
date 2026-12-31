@@ -26,11 +26,15 @@ class PfaUserRepository:
         display_name: str | None,
         trial_started_at: datetime,
         trial_ends_at: datetime,
+        country: str = "RO",
+        onboarding_state: str = "regime",
     ) -> PfaUser:
         user = PfaUser(
             telegram_chat_id=chat_id,
             language=language,
             display_name=display_name,
+            country=country,
+            onboarding_state=onboarding_state,
             trial_started_at=trial_started_at,
             trial_ends_at=trial_ends_at,
             created_at=trial_started_at,

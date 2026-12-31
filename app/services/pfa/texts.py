@@ -8,23 +8,26 @@ LANGUAGES = ("ro", "en")
 
 TEXTS: dict[str, dict[str, str]] = {
     "welcome": {
-        "ro": "Bună! Țin registrele PFA-ului tău direct din Telegram: îmi scrii sau îmi "
+        "ro": "Bună! Țin registrele activității tale direct din Telegram: îmi scrii sau îmi "
         "trimiți o poză cu bonul, iar eu trec totul în registre.\n"
-        "Trei întrebări scurte și începem.",
-        "en": "Hi! I keep your PFA books right here in Telegram: text me or send a photo of "
-        "the receipt and I file it in your registers.\nThree quick questions and we start.",
+        "Câteva întrebări scurte și începem.",
+        "en": "Hi! I keep your business books right here in Telegram: text me or send a photo "
+        "of the receipt and I file it in your registers.\nA few quick questions and we start.",
+    },
+    # The numbering ("1/3 · ") is added by the onboarding module: it depends on the country.
+    "q_country": {
+        "ro": "În ce țară îți desfășori activitatea?",
+        "en": "In which country do you work?",
     },
     "q_regime": {
-        "ro": "1/3 · Cum este impozitat PFA-ul tău?",
-        "en": "1/3 · How is your PFA taxed?",
+        "ro": "Cum este impozitată activitatea ta?",
+        "en": "How is your activity taxed?",
     },
-    "q_vat": {"ro": "2/3 · Ești plătitor de TVA?", "en": "2/3 · Are you registered for VAT?"},
+    "q_vat": {"ro": "Ești plătitor de TVA?", "en": "Are you registered for VAT?"},
     "q_insurance": {
-        "ro": "3/3 · Ești și angajat sau pensionar?",
-        "en": "3/3 · Are you also an employee or a pensioner?",
+        "ro": "Ești și angajat sau pensionar?",
+        "en": "Are you also an employee or a pensioner?",
     },
-    "btn_sistem_real": {"ro": "Sistem real", "en": "Real income (sistem real)"},
-    "btn_norma": {"ro": "Normă de venit", "en": "Income norm (normă de venit)"},
     "btn_unknown": {"ro": "Nu știu", "en": "I don't know"},
     "btn_yes": {"ro": "Da", "en": "Yes"},
     "btn_no": {"ro": "Nu", "en": "No"},
@@ -34,19 +37,30 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "Done! Send your first expense, for example: \"printer paper 45 lei receipt\", "
         "or a photo of the receipt. You have {days} free trial days. /help",
     },
-    "note_norma": {
-        "ro": "Notă: la normă de venit, venitul net se stabilește prin normă (art. 69 Cod "
-        "fiscal), deci cheltuielile nu se scad. Registrele de aici sunt făcute pentru "
-        "sistem real.",
-        "en": "Note: under the income norm, net income is set by the norm (art. 69 of the "
-        "Fiscal Code), so expenses are not deducted. The registers here are built for "
-        "the real-income system.",
-    },
     "note_unknown": {
-        "ro": "Dacă nu știi regimul, verifică în Declarația unică sau întreabă contabilul. "
-        "Până atunci țin evidența ca la sistem real.",
-        "en": "If you are not sure about your regime, check your Declarația unică or ask "
-        "your accountant. Until then I keep the books as for the real-income system.",
+        "ro": "Dacă nu știi regimul, verifică în declarația ta fiscală sau întreabă contabilul. "
+        "Până atunci țin evidența după regulile regimului implicit.",
+        "en": "If you are not sure about your regime, check your tax return or ask your "
+        "accountant. Until then I keep the books under the default regime's rules.",
+    },
+    "name_hint": {
+        "ro": "Ca registrele să poarte numele tău, scrie: /nume Prenume Nume",
+        "en": "To have your name on the registers, send: /nume First Last",
+    },
+    "name_set": {
+        "ro": "Registrele vor purta numele: {name}.",
+        "en": "The registers will carry the name: {name}.",
+    },
+    "name_usage": {
+        "ro": "Numele de pe registre acum: {name}. Ca să-l schimbi, scrie: /nume Prenume Nume",
+        "en": "Name on the registers now: {name}. To change it, send: /nume First Last",
+    },
+    "name_none": {"ro": "(nesetat)", "en": "(not set)"},
+    "country_unavailable": {
+        "ro": "Regulile pentru țara ta nu sunt disponibile acum, așa că nu am trecut nimic în "
+        "registru. Datele tale rămân în siguranță: /datele_mele.",
+        "en": "The rules for your country are not available right now, so I did not file "
+        "anything. Your data is safe: /datele_mele.",
     },
     "onboarding_first": {
         "ro": "Mai întâi răspunde la întrebarea de mai jos, cu o apăsare.",
@@ -63,6 +77,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "/export – registrele în Excel și PDF\n"
         "/anuleaza – șterge ultima înregistrare\n"
         "/sterge N – șterge înregistrarea nr. N\n"
+        "/plata N numerar – schimbă plata (numerar sau bancă)\n"
+        "/nume Prenume Nume – numele de pe registre\n"
         "/abonament – abonament și plată\n"
         "/datele_mele – toate datele tale, ca fișier\n"
         "/sterge_cont – șterge contul și toate datele\n"
@@ -74,6 +90,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "/export – the registers as Excel and PDF\n"
         "/undo – remove the last record\n"
         "/sterge N – remove record no. N\n"
+        "/plata N cash – change the payment (cash or bank)\n"
+        "/nume First Last – the name on the registers\n"
         "/abonament – plan and payment\n"
         "/datele_mele – all your data as a file\n"
         "/sterge_cont – delete your account and all data\n"
@@ -99,10 +117,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "en": "I can only read text, photos and PDFs.",
     },
     "ask_amount": {
-        "ro": "Nu am găsit cursul BNR pentru {currency} din {date}. Cât a fost în lei? "
+        "ro": "Nu am găsit cursul oficial pentru {currency} din {date}. Cât a fost în {book}? "
         "Scrie doar suma, de exemplu 497,50.",
-        "en": "I could not find the BNR rate for {currency} on {date}. How much was it in "
-        "lei? Send just the amount, for example 497.50.",
+        "en": "I could not find the official rate for {currency} on {date}. How much was it "
+        "in {book}? Send just the amount, for example 497.50.",
     },
     "ask_confirm_default": {
         "ro": "Nu sunt sigur că am înțeles bine. Trec asta în registru?",
@@ -115,6 +133,39 @@ TEXTS: dict[str, dict[str, str]] = {
     "ask_share": {
         "ro": "Ce parte este pentru activitate?",
         "en": "What part is for the business?",
+    },
+    "ask_share_hint": {
+        "ro": "Apasă un procent sau scrie-l, de exemplu 30%.",
+        "en": "Tap a percentage or type it, for example 30%.",
+    },
+    "legal_ref": {"ro": "Temei: {source}", "en": "Basis: {source}"},
+    "review_flag": {"ro": "⚠ de verificat", "en": "⚠ to be checked (de verificat)"},
+    "payment_assumed_one": {
+        "ro": "Plată: bancă (presupus). Dacă ai plătit cash, răspunde „numerar”.",
+        "en": "Payment: bank (assumed). If you paid cash, reply \"cash\".",
+    },
+    "payment_assumed_many": {
+        "ro": "Plată: bancă (presupus) la nr. {numbers}. Dacă ai plătit cash: "
+        "/plata {n} numerar",
+        "en": "Payment: bank (assumed) for no. {numbers}. If you paid cash: /plata {n} cash",
+    },
+    "payment_set": {"ro": "Plată: {method} · {brief}", "en": "Payment: {method} · {brief}"},
+    "payment_usage": {
+        "ro": "Scrie cum ai plătit: /plata numerar sau /plata bancă (pentru ultima "
+        "înregistrare), ori /plata 7 numerar.",
+        "en": "Send how you paid: /plata cash or /plata bank (for the last record), or "
+        "/plata 7 cash.",
+    },
+    "payment_nothing": {
+        "ro": "Nu ai nicio înregistrare la care să schimb plata.",
+        "en": "You have no record whose payment I could change.",
+    },
+    "pay_cash": {"ro": "numerar", "en": "cash"},
+    "pay_bank": {"ro": "bancă", "en": "bank"},
+    "summary_payment_assumed": {
+        "ro": "Înregistrări cu plata „bancă” presupusă: {n}. Corectează cu "
+        "/plata N numerar.",
+        "en": "Records with an assumed \"bank\" payment: {n}. Fix with /plata N cash.",
     },
     "btn_confirm": {"ro": "Da, trece în registru", "en": "Yes, file it"},
     "btn_cancel": {"ro": "Renunță", "en": "Cancel"},
@@ -259,10 +310,10 @@ def fmt_number(value: Decimal, lang: str, places: int = 2) -> str:
     return english.replace(",", " ").replace(".", ",").replace(" ", ".")
 
 
-def fmt_money(value: Decimal, lang: str, currency: str = "RON") -> str:
-    if currency == "RON":
-        return f"{fmt_number(value, lang)} {'lei' if lang == 'ro' else 'RON'}"
-    return f"{fmt_number(value, lang)} {currency}"
+def fmt_money(value: Decimal, lang: str, currency: str) -> str:
+    """An amount with its ISO currency code. Book-currency amounts are named by the bot
+    service the way the user's country names them (for Romania: "lei")."""
+    return f"{fmt_number(value, lang)} {currency}".rstrip()
 
 
 def fmt_date(value: date, lang: str) -> str:
@@ -286,7 +337,7 @@ def doc_text(doc_type: str, doc_number: str, lang: str) -> str:
     return " ".join(part for part in (name, doc_number) if part)
 
 
-_AMOUNT = re.compile(r"^\s*(\d[\d.,\s]*)\s*(lei|ron)?\s*$", re.IGNORECASE)
+_AMOUNT = re.compile(r"^\s*(\d[\d.,\s]*)\s*(lei|ron|mdl)?\s*$", re.IGNORECASE)
 
 
 def parse_amount(text: str) -> Decimal | None:
@@ -308,3 +359,42 @@ def parse_amount(text: str) -> Decimal | None:
     except InvalidOperation:
         return None
     return value if value > 0 else None
+
+
+_PAYMENT_WORDS = {
+    "numerar": "cash",
+    "cash": "cash",
+    "banca": "bank",
+    "bancă": "bank",
+    "bank": "bank",
+    "card": "bank",
+    "transfer": "bank",
+}
+
+
+def parse_payment_word(text: str) -> str | None:
+    """"numerar" / "cash" -> "cash"; "bancă" / "bank" / "card" -> "bank"; else None."""
+    return _PAYMENT_WORDS.get((text or "").strip().strip(".!").lower())
+
+
+def payment_text(method: str, lang: str) -> str:
+    return t(lang, "pay_cash" if method == "cash" else "pay_bank")
+
+
+_SHARE = re.compile(r"^\s*\d{1,3}(?:[.,]\d+)?\s*%?\s*$")
+
+
+def parse_share_text(text: str, parser=None) -> Decimal | None:
+    """A bare percentage typed by the user ("30%", "30", "0,3") as a share 0..1.
+
+    ``parser`` is the country's own ``parse_share`` when it has one. Anything that is not
+    just a number with an optional percent sign is not a share.
+    """
+    if not _SHARE.match(text or ""):
+        return None
+    if parser is not None:
+        return parser(text)
+    number = Decimal(re.search(r"\d+(?:[.,]\d+)?", text).group(0).replace(",", "."))
+    if "%" in text or number > 1:
+        number /= 100
+    return number if 0 <= number <= 1 else None

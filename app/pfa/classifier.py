@@ -44,17 +44,14 @@ ANSWERS = {
 
 @dataclass(frozen=True)
 class ClassifiedTreatment(Treatment):
-    """A ``Treatment`` with the English text and the review marks the bot can show."""
+    """A ``Treatment`` (which carries the English text, ``needs_review`` and ``needs_share``)
+    with the notes and marks specific to the Romanian rules."""
 
-    label_en: str = ""
-    explanation_en: str = ""
     notes_ro: tuple[str, ...] = ()
     notes_en: tuple[str, ...] = ()
     rule_confidence: str = "C2"  # C2, C1 or UNCONFIRMED, from the legal notes
-    needs_review: bool = False  # show "de verificat"
     tax_year: int = 0
     asset_value: Decimal | None = None  # entry value compared with the fixed-asset threshold
-    needs_share: bool = False  # "mixed" was chosen and the law gives no percentage
     doc_notes_ro: tuple[str, ...] = ()  # what the document type can and cannot support
     doc_notes_en: tuple[str, ...] = ()
 
